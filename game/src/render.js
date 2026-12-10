@@ -8,10 +8,12 @@ import { TERRAIN, W, H } from './data/terrain.js';
 import { BESTIARY } from './data/bestiary.js';
 import { GEAR, SUPPLIES } from './data/gear.js';
 import { idx } from './regiongen.js';
-import { curRegion } from './rules.js';
+import { curRegion, takenFrom, throwTarget } from './rules.js';
 
 export const FONT = '"DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace';
-export const LAYOUT = { width: 1280, height: 800, cw: 18, ch: 27, cols: 40, rows: 22, mapX: 8, mapY: 40, panelX: 740, logY: 646 };
+// The map window shows 48x26 of a region's 60x30 tiles, so most of a cave is in frame at once.
+export const LAYOUT = { width: 1280, height: 800, cw: 15, ch: 23, cols: 48, rows: 26, mapX: 8, mapY: 40, panelX: 740, logY: 646 };
+const GS = 20; // map glyph size in px, sized to the cell
 
 const dimCache = new Map();
 export function dim(hex, f = 0.38) {
@@ -51,12 +53,15 @@ export function camera(state) {
   };
 }
 
+// Tags print the damage the adventurer would actually take (after the buckler), as TACTICS does.
 const INTENT_TAG = {
-  bite: (it) => `BITE ${it.dmg}`, lunge: (it) => `LUNGE ${it.dmg}`, charge: (it) => `CHARGE ${it.dmg}`,
-  throw: (it) => `ROCK ${it.dmg}`, aim: (it) => `AIM ${it.dmg}`, slam: (it) => `SLAM ${it.dmg}`, toll: (it) => `TOLL IN ${it.in}`,
+  bite: (d) => `BITE ${d}`, lunge: (d) => `LUNGE ${d}`, charge: (d) => `CHARGE ${d}`,
+  throw: (d) => `ROCK ${d}`, aim: (d) => `AIM ${d}`, slam: (d) => `SLAM ${d}`, toll: (d, it) => `TOLL IN ${it.in}`,
   flee: () => 'FLEES', stunned: () => 'STAGGERED', rest: () => 'SLOW', reload: () => 'RELOAD', sleep: () => 'z',
+  stalk: () => 'STALK',
 };
 const CALM = new Set(['flee', 'stunned', 'rest', 'reload', 'sleep']);
+const THREAT_FILL = (kind) => (kind === 'aim' ? 'rgba(255,220,60,0.34)' : kind === 'bite' ? 'rgba(255,40,40,0.2)' : 'rgba(255,60,40,0.42)');
 const GRAIN = { '.': ['.', '.', '.', ',', '`', '.', "'"], ',': [',', ',', '"', '.', ',', ';'] };
 const hash = (x, y, z) => ((Math.imul(x * 73856093 ^ y * 19349663 ^ z * 83492791, 0x9e3779b1) >>> 0) % 997);
 
@@ -86,7 +91,7 @@ export function drawMap(ctx, state, options = []) {
       ctx.fillRect(px, py, cw, ch);
     }
     const g = ground ? GRAIN[t.ch][grain % GRAIN[t.ch].length] : t.ch;
-    if (g !== ' ') glyph(ctx, g, px + cw / 2, py + ch / 2 + 1, lit ? t.fg : dim(t.fg, 0.62), 23, ground ? 'normal' : 'bold');
+    if (g !== ' ') glyph(ctx, g, px + cw / 2, py + ch / 2 + 1, lit ? t.fg : dim(t.fg, 0.62), GS, ground ? 'normal' : 'bold');
   }
 
   for (const f of region.fires || []) {
@@ -94,7 +99,7 @@ export function drawMap(ctx, state, options = []) {
     if (!s || !vis[idx(f.x, f.y)]) continue;
     ctx.fillStyle = 'rgba(255,90,20,0.6)';
     ctx.fillRect(s[0], s[1], cw, ch);
-    glyph(ctx, '*', s[0] + cw / 2, s[1] + ch / 2 + 1, '#ffd040', 23);
+    glyph(ctx, '*', s[0] + cw / 2, s[1] + ch / 2 + 1, '#ffd040', GS);
   }
 
   for (const it of region.items) {
@@ -103,7 +108,7 @@ export function drawMap(ctx, state, options = []) {
     const def = it.kind === 'gear' ? GEAR[it.id] : it.kind === 'supply' ? SUPPLIES[it.id] : { ch: '$', fg: '#ffe040' };
     ctx.fillStyle = '#000000aa';
     ctx.fillRect(s[0], s[1], cw, ch);
-    glyph(ctx, def.ch, s[0] + cw / 2, s[1] + ch / 2 + 1, vis[idx(it.x, it.y)] ? def.fg : dim(def.fg, 0.6), 23);
+    glyph(ctx, def.ch, s[0] + cw / 2, s[1] + ch / 2 + 1, vis[idx(it.x, it.y)] ? def.fg : dim(def.fg, 0.6), GS);
   }
 
   // Threat tiles first, then creatures over them.
@@ -111,17 +116,11 @@ export function drawMap(ctx, state, options = []) {
   for (const m of shown) {
     const it = m.intent;
     if (!it || !it.tiles || !it.tiles.length || m.stun > 0) continue;
-    const color = it.kind === 'aim' ? 'rgba(255,220,60,0.34)' : it.kind === 'bite' ? 'rgba(255,40,40,0.2)' : 'rgba(255,60,40,0.42)';
     for (const [tx, ty] of it.tiles) {
       const s = at(tx, ty);
-      if (!s) continue;
-      ctx.fillStyle = color;
+      if (!s || (tx === p.x && ty === p.y)) continue; // the adventurer's own tile is tinted later, over its fill
+      ctx.fillStyle = THREAT_FILL(it.kind);
       ctx.fillRect(s[0], s[1], cw, ch);
-      if (tx === p.x && ty === p.y && it.kind !== 'bite') {
-        ctx.strokeStyle = '#ff3030';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(s[0] + 1, s[1] + 1, cw - 2, ch - 2);
-      }
     }
   }
   for (const m of shown) {
@@ -129,42 +128,89 @@ export function drawMap(ctx, state, options = []) {
     const [px, py] = at(m.x, m.y);
     ctx.fillStyle = m.awake ? (b.boss ? '#6a0c28' : '#4a0e0e') : '#1a1a22';
     ctx.fillRect(px, py, cw, ch);
-    glyph(ctx, b.ch, px + cw / 2, py + ch / 2, b.fg, b.boss ? 26 : 24);
+    glyph(ctx, b.ch, px + cw / 2, py + ch / 2, b.fg, b.boss ? GS + 3 : GS + 1);
     ctx.fillStyle = '#300';
     ctx.fillRect(px + 1, py + ch - 4, cw - 2, 3);
     ctx.fillStyle = m.hp / m.maxHp > 0.5 ? '#6f6' : '#fa3';
     ctx.fillRect(px + 1, py + ch - 4, Math.max(1, ((cw - 2) * m.hp) / m.maxHp), 3);
   }
 
-  // Numbered option markers.
-  options.forEach((o, n) => {
-    if (!o.action || (o.action.type !== 'move' && o.action.type !== 'shove')) return;
-    const s = at(p.x + o.action.dx, p.y + o.action.dy);
-    if (!s) return;
-    ctx.strokeStyle = n === 0 ? '#60ff90' : '#9ad0ff';
-    ctx.lineWidth = n === 0 ? 3 : 1.5;
-    ctx.strokeRect(s[0] + 1, s[1] + 1, cw - 2, ch - 2);
-    ctx.fillStyle = n === 0 ? '#60ff90' : '#9ad0ff';
-    ctx.fillRect(s[0] + cw - 9, s[1], 9, 11);
-    text(ctx, String(n + 1), s[0] + cw - 4.5, s[1] + 5.5, '#000', 10, 'bold', 'center');
-  });
+  // Firepot: the 3x3 the throw would set alight, outlined in orange.
+  const pot = options.find((o) => o.action && o.action.type === 'throw');
+  const aim = pot && throwTarget(state);
+  if (aim) {
+    const s = at(aim.x - 1, aim.y - 1) || at(aim.x, aim.y);
+    if (s) {
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = '#ff9030';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(s[0] + 1, s[1] + 1, cw * 3 - 2, ch * 3 - 2);
+      ctx.setLineDash([]);
+    }
+  }
 
-  // The adventurer.
+  // Numbered option markers: one outline per tile, with every option that lands there listed in
+  // one badge ("3 5"), so two choices on the same tile never cover each other.
+  const marks = new Map();
+  options.forEach((o, n) => {
+    const a = o.action;
+    if (!a || !['move', 'shove', 'jab'].includes(a.type)) return;
+    const reach = a.type === 'jab' ? 2 : 1;
+    const key = `${p.x + a.dx * reach},${p.y + a.dy * reach}`;
+    if (!marks.has(key)) marks.set(key, { x: p.x + a.dx * reach, y: p.y + a.dy * reach, ns: [] });
+    marks.get(key).ns.push(n);
+  });
+  for (const m of marks.values()) {
+    const s = at(m.x, m.y);
+    if (!s) continue;
+    const top = m.ns[0] === 0;
+    ctx.strokeStyle = top ? '#60ff90' : '#9ad0ff';
+    ctx.lineWidth = top ? 3 : 1.5;
+    ctx.strokeRect(s[0] + 1, s[1] + 1, cw - 2, ch - 2);
+    const label = m.ns.map((n) => n + 1).join(' ');
+    const bw = 4 + label.length * 6.5;
+    ctx.fillStyle = top ? '#60ff90' : '#9ad0ff';
+    ctx.fillRect(s[0] + cw - bw, s[1] - 2, bw, 12);
+    text(ctx, label, s[0] + cw - bw / 2, s[1] + 4, '#000', 10, 'bold', 'center');
+  }
+
+  // The adventurer, then any threat that lands on its tile drawn over the fill.
   const [px, py] = at(p.x, p.y);
   ctx.fillStyle = p.braced ? '#2a5a20' : '#24406a';
   ctx.fillRect(px, py, cw, ch);
-  glyph(ctx, '@', px + cw / 2, py + ch / 2, '#ffffff', 25);
-  if (p.carrying) glyph(ctx, '$', px + cw - 3, py + 5, '#ffe040', 12);
-
-  // Intent tags last so nothing covers them.
   for (const m of shown) {
     const it = m.intent;
+    if (!it || !it.tiles || m.stun > 0 || !it.tiles.some(([tx, ty]) => tx === p.x && ty === p.y)) continue;
+    ctx.fillStyle = THREAT_FILL(it.kind);
+    ctx.fillRect(px, py, cw, ch);
+    if (it.kind !== 'bite') {
+      ctx.strokeStyle = '#ff3030';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 1, py + 1, cw - 2, ch - 2);
+    }
+  }
+  glyph(ctx, '@', px + cw / 2, py + ch / 2, '#ffffff', GS + 2);
+  if (p.carrying) glyph(ctx, '$', px + cw - 3, py + 5, '#ffe040', 12);
+
+  // Intent tags last so nothing covers them; nearest creatures claim the best spots first.
+  const tags = [];
+  const byDistance = shown.slice().sort((a, b) => Math.max(Math.abs(a.x - p.x), Math.abs(a.y - p.y)) - Math.max(Math.abs(b.x - p.x), Math.abs(b.y - p.y)));
+  for (const m of byDistance) {
+    const it = m.intent;
     if (!it || !INTENT_TAG[it.kind] || !m.awake) continue;
-    const tag = INTENT_TAG[it.kind](it);
+    const tag = INTENT_TAG[it.kind](it.dmg ? takenFrom(p, it.dmg) : 0, it);
     const [mx, my] = at(m.x, m.y);
-    const tx = mx + cw / 2, ty = my - 6;
     ctx.font = `bold 11px ${FONT}`;
     const w = ctx.measureText(tag).width + 6;
+    // Above the creature if free, else below, else nudged sideways; never over another tag.
+    const spots = [[0, -6], [0, ch + 6], [-w / 2 - 4, -6], [w / 2 + 4, -6], [-w / 2 - 4, ch + 6], [w / 2 + 4, ch + 6]];
+    let tx = 0, ty = 0;
+    for (const [dx, dy] of spots) {
+      tx = Math.max(mapX + w / 2, Math.min(mapX + cols * cw - w / 2, mx + cw / 2 + dx));
+      ty = Math.max(mapY + 6, my + dy);
+      if (!tags.some((r) => Math.abs(r.x - tx) < (r.w + w) / 2 + 1 && Math.abs(r.y - ty) < 13)) break;
+    }
+    tags.push({ x: tx, y: ty, w });
     ctx.fillStyle = CALM.has(it.kind) ? '#203040e8' : it.kind === 'aim' ? '#7a6a10ee' : '#8a1010ee';
     ctx.fillRect(tx - w / 2, ty - 6, w, 13);
     text(ctx, tag, tx, ty + 0.5, '#fff', 11, 'bold', 'center');

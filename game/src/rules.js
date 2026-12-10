@@ -54,10 +54,10 @@ export function hurtMonster(state, m, dmg, how) {
   m.hidden = false;
   if (how !== 'fall') state.stats.dmgDealt += Math.min(real, before);
   state.hits.push({ x: m.x, y: m.y, n: real, you: false });
+  if (how === 'fall') state.stats.falls++;
   if (b.boss === 'beast' && (m.hp <= b.driveAt || how === 'fall')) return driveOut(state, m, how === 'fall' ? 'claws out of the chasm and' : 'bleeding,');
   if (m.hp <= 0) {
     state.stats.kills[m.kind] = (state.stats.kills[m.kind] || 0) + 1;
-    if (how === 'fall') state.stats.falls++;
     if (b.boss === 'curse') completeQuest(state, 'The Hollow Bell cracks and falls silent. The curse is broken.');
     else if (b.boss === 'relic') log(state, 'The Cairn Warden crumbles to scree. The altar is open.', 'good');
   }
@@ -91,6 +91,7 @@ export function act(state, action) {
   switch (action.type) {
     case 'move': cost = doMove(state, action.dx, action.dy); break;
     case 'shove': cost = doShove(state, action.dx, action.dy); break;
+    case 'jab': cost = doJab(state, action.dx, action.dy); break;
     case 'wait': cost = 1; p.sta = Math.min(p.maxSta, p.sta + 1); break;
     case 'brace':
       if (!p.gear.spear) { log(state, 'You need the Ash Spear to brace.'); return false; }
@@ -118,10 +119,6 @@ function doMove(state, dx, dy) {
   if (!inMap(nx, ny)) return 0;
   const m = monsterAt(region, nx, ny);
   if (m) return attack(state, m, 'hit');
-  if (p.gear.spear) {
-    const far = monsterAt(region, nx + dx, ny + dy);
-    if (far && !far.hidden && TERRAIN[region.tiles[idx(nx, ny)]].walk && region.tiles[idx(nx, ny)] !== T.EXIT) return attack(state, far, 'jab');
-  }
   const t = region.tiles[idx(nx, ny)];
   const info = TERRAIN[t];
   if (t === T.EXIT) return leaveRegion(state, nx, ny);
@@ -151,6 +148,17 @@ function doMove(state, dx, dy) {
     log(state, 'You walk into camp as the mountain falls quiet. The call is answered.', 'good');
   }
   return cost;
+}
+
+/** Ash Spear [J]+direction: strike a foe two tiles off in a line, over an open tile, without stepping. */
+function doJab(state, dx, dy) {
+  const p = state.player;
+  const region = curRegion(state);
+  if (!p.gear.spear) { log(state, 'You need the Ash Spear to jab.'); return 0; }
+  const nx = p.x + dx, ny = p.y + dy;
+  const far = inMap(nx + dx, ny + dy) ? monsterAt(region, nx + dx, ny + dy) : null;
+  if (!far || far.hidden || monsterAt(region, nx, ny) || !TERRAIN[region.tiles[idx(nx, ny)]].walk) { log(state, 'Nothing in spear reach that way.'); return 0; }
+  return attack(state, far, 'jab');
 }
 
 function slidePlayer(state, region, dx, dy) {
@@ -409,7 +417,7 @@ export function endTurn(state) {
     for (const f of region.fires) f.ttl--;
     region.fires = region.fires.filter((f) => f.ttl > 0);
   }
-  if (region.hazards.includes('cold') && state.turn % (p.gear.cloak ? 6 : 2) === 0) p.warmth = Math.max(0, p.warmth - 1);
+  if (region.hazards.includes('cold') && state.turn % (p.gear.cloak ? 8 : 3) === 0) p.warmth = Math.max(0, p.warmth - 1);
   else if (!region.hazards.includes('cold') && region.tiles[idx(p.x, p.y)] !== T.WATER && state.turn % 3 === 0) p.warmth = Math.min(p.maxWarmth, p.warmth + 1);
   if (nearTile(region, p.x, p.y, T.HEARTH)) p.warmth = Math.min(p.maxWarmth, p.warmth + 3);
   if (p.warmth <= 0 && state.phase === 'play') hurtPlayer(state, 1, 'froze on the mountain', 0, true);

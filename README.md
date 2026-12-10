@@ -30,8 +30,8 @@ An original browser roguelike drawn in ASCII, entered in the make.fun bounty
 ## Play
 
 `node serve.ts`, then open http://localhost:8080 (or `?seed=123`).
-Arrows / numpad / vi keys move and attack, `S`+direction (or Shift+arrow) shoves, `1`–`5` take a
-tactics option, `B`/`x` brace, `F` flare, `T` firepot, `E` eat, `M` atlas, `A` autopilot turn,
+Arrows / numpad / vi keys move and attack, `S`+direction (or Shift+arrow) shoves, `Shift+J`+direction
+jabs with the spear at reach 2, `1`–`5` take a tactics option, `B`/`x` brace, `F` flare, `T` firepot, `E` eat, `M` atlas, `A` autopilot turn,
 `?` help. Click a tactics row to take it.
 
 ## Source
@@ -49,11 +49,16 @@ tactics option, `B`/`x` brace, `F` flare, `T` firepot, `E` eat, `M` atlas, `A` a
 | `forecast.js` | the tactics forecast |
 | `aftermath.js` | how the pass changes on the way back |
 | `render.js`, `hud.js`, `screens.js` | map, panels, title/atlas/outcome |
-| `autopilot.js` | a simple player for demo and soak tests |
-| `shots.js` | the screenshot scenes |
+| `autopilot.js` | a simple player (`A` key) for demo play, soak tests and screenshots |
 
-`tools/soak.mjs` plays seeds with the autopilot, `tools/reach.mjs` checks every generated
-region is crossable, `tools/make-shots.sh` regenerates `screenshots/`.
+`tools/soak.mjs` plays seeds with the autopilot, `tools/reach.mjs` checks every region is
+crossable before and after the way back changes it.
+
+**Screenshots are real play, not staged.** Each one is a seed plus a number of `A` presses,
+listed in `tools/shots.json`; `tools/capture.mjs` replays exactly those key presses in the
+browser and saves the frame, and `tools/find-shots.mjs` is how the moments were chosen
+(an ordinary fight with differing options, the atlas, the way down, the end of a run).
+To see one yourself: open `?seed=116`, press Enter, then press `A` 312 times.
 
 ## Credits
 

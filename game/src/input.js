@@ -15,23 +15,27 @@ const SHIFTED = { B: 'brace', N: 'newseed' };
 const LETTERS = { a: 'auto', f: 'flare', t: 'throw', e: 'eat', m: 'atlas', r: 'restart', x: 'brace', '.': 'wait', ' ': 'wait', '?': 'help', '/': 'help' };
 
 export function createInput(onCommand) {
-  let shoveNext = false;
+  // A pending verb waiting for its direction: S shoves, Shift+J jabs with the spear.
+  let next = null;
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     let cmd = null;
     const d = CODE_DIRS[e.code] || CODE_DIRS[e.key] || (!e.shiftKey ? VI_DIRS[e.key] : null);
     if (d) {
-      cmd = { type: shoveNext || e.shiftKey ? 'shove' : 'move', dx: d[0], dy: d[1] };
-      shoveNext = false;
+      cmd = { type: next || (e.shiftKey ? 'shove' : 'move'), dx: d[0], dy: d[1] };
+      next = null;
     } else if (e.key === 's' || e.key === 'S') {
-      shoveNext = true;
+      next = 'shove';
       cmd = { type: 'hint', text: 'Shove: which direction?' };
+    } else if (e.key === 'J') {
+      next = 'jab';
+      cmd = { type: 'hint', text: 'Spear jab (reach 2): which direction?' };
     } else if (e.key >= '1' && e.key <= '5') cmd = { type: 'option', n: Number(e.key) - 1 };
     else if (e.code === 'Numpad5') cmd = { type: 'wait' };
     else if (SHIFTED[e.key]) cmd = { type: SHIFTED[e.key] };
     else if (LETTERS[e.key]) cmd = { type: LETTERS[e.key] };
     else if (e.key === 'Enter') cmd = { type: 'start' };
-    else if (e.key === 'Escape') { shoveNext = false; cmd = { type: 'close' }; }
+    else if (e.key === 'Escape') { next = null; cmd = { type: 'close' }; }
     if (cmd) {
       e.preventDefault();
       onCommand(cmd);

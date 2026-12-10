@@ -135,15 +135,20 @@ export function bfsDepth(regions, from) {
   return depth;
 }
 
-/** Shortest region route between two regions (list of ids, both ends included). */
-export function regionRoute(regions, from, to) {
+/** Shortest region route between two regions (list of ids, both ends included); with
+ *  noCliffs it keeps off rope-gated edges. An unreachable `to` gives a route of just [to]. */
+export function regionRoute(regions, from, to, noCliffs = false) {
   const prev = new Map([[from, -1]]);
   const q = [from];
   while (q.length) {
     const id = q.shift();
     if (id === to) break;
-    for (const l of Object.values(regions[id].links)) if (!prev.has(l.to)) { prev.set(l.to, id); q.push(l.to); }
+    for (const [d, l] of Object.entries(regions[id].links)) {
+      if (noCliffs && regions[id].exits[d] && regions[id].exits[d].cliff) continue;
+      if (!prev.has(l.to)) { prev.set(l.to, id); q.push(l.to); }
+    }
   }
+  if (!prev.has(to)) return [to];
   const route = [];
   for (let id = to; id !== -1 && id !== undefined; id = prev.get(id)) route.unshift(id);
   return route;

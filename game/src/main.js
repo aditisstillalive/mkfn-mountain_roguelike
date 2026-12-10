@@ -1,17 +1,15 @@
 // Boot and control: owns the canvas, the current screen (title, play, atlas, help, outcome)
 // and the run; turns commands into actions through the turn engine and redraws after each.
-// ?seed=N fixes the mountain; ?shot=NAME stages a screenshot scene (shots.js) and sets
-// window.__shotReady when it has painted.
+// ?seed=N fixes the mountain. Screenshots are made by replaying key presses (tools/capture.mjs).
 
 import { createRun } from './state.js';
 import { generatePass } from './passgen.js';
-import { act, curRegion } from './rules.js';
+import { act } from './rules.js';
 import { forecast } from './forecast.js';
 import { createInput } from './input.js';
 import { LAYOUT, drawMap, camera } from './render.js';
-import { drawTopBar, drawPanel, drawLog, drawFooter } from './hud.js';
+import { drawTopBar, drawPanel, drawLog, drawFooter, TACTICS_ROWS } from './hud.js';
 import { drawTitle, drawAtlas, drawHelp, drawOutcome } from './screens.js';
-import { stageShot } from './shots.js';
 import { autopilotStep } from './autopilot.js';
 
 const params = new URLSearchParams(window.location.search);
@@ -108,8 +106,8 @@ function onCommand(cmd) {
 function onClick(x, y) {
   const s = ui.state;
   const { panelX, mapX, mapY, cw, ch } = LAYOUT;
-  if (x >= panelX && y >= 524) {
-    const n = Math.floor((y - 524) / 47);
+  if (x >= panelX && y >= TACTICS_ROWS.y && ui.options.length) {
+    const n = Math.floor((y - TACTICS_ROWS.y) / TACTICS_ROWS.rowH);
     if (ui.options[n]) act(s, ui.options[n].action);
     return refresh();
   }
@@ -126,18 +124,7 @@ const input = createInput(onCommand);
 input.attachCanvas(canvas, (x, y) => [(x - view.ox) / view.scale, (y - view.oy) / view.scale]);
 window.addEventListener('resize', resize);
 
-const shot = params.get('shot');
-if (shot) {
-  const staged = stageShot(shot, seed);
-  ui.state = staged.state;
-  ui.screen = staged.screen || 'play';
-  ui.overlay = staged.overlay || null;
-  ui.questTitle = staged.state ? staged.state.pass.quest.title : '';
-  resize();
-  refresh();
-  requestAnimationFrame(() => { refresh(); window.__shotReady = true; });
-} else {
-  titleFor(seed);
-  resize();
-}
-window.__game = { ui, act, curRegion, begin, refresh };
+titleFor(seed);
+resize();
+// Read-only handle for tools/capture.mjs to report the turn it captured.
+window.__game = { ui };

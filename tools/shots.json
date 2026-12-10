@@ -1,0 +1,6 @@
+[
+  { "name": "1-encounter.png", "seed": 116, "auto": 312, "keys": [], "what": "an ordinary fight, a wolf and a charging ram, after 312 autopilot turns" },
+  { "name": "2-atlas.png", "seed": 72, "auto": 700, "keys": ["m"], "what": "the atlas after 700 autopilot turns: seven regions walked, waystone read" },
+  { "name": "3-return.png", "seed": 24, "auto": 371, "keys": [], "what": "the way down after the quest: a changed region with hunters closing" },
+  { "name": "4-outcome.png", "seed": 11, "auto": 632, "keys": [], "what": "the end of a full run: quest done and back at camp" }
+]

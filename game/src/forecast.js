@@ -57,6 +57,10 @@ function candidates(state) {
     const m = monsterAt(region, p.x + dx, p.y + dy);
     list.push({ action: { type: 'move', dx, dy }, key: arrow, dir: name, target: m });
     if (m && !m.hidden) list.push({ action: { type: 'shove', dx, dy }, key: 'S' + arrow, dir: name, target: m });
+    const far = p.gear.spear && !m ? monsterAt(region, p.x + 2 * dx, p.y + 2 * dy) : null;
+    if (far && !far.hidden && TERRAIN[region.tiles[idx(p.x + dx, p.y + dy)]].walk) {
+      list.push({ action: { type: 'jab', dx, dy }, key: 'J' + arrow, dir: name, target: far, label: `Spear jab ${BESTIARY[far.kind].name.split(' ').pop()} ${name}` });
+    }
   }
   list.push({ action: { type: 'wait' }, key: '.', label: 'Hold ground (+1 sta)' });
   if (p.gear.spear) list.push({ action: { type: 'brace' }, key: 'B', label: 'Brace the spear' });
@@ -101,10 +105,8 @@ export function forecast(state) {
       const tname = c.target ? BESTIARY[c.target.kind].name.split(' ').pop() : '';
       if (c.action.type === 'shove') label = `Shove ${tname} ${c.dir}`;
       else if (c.target) label = `Attack ${tname}`;
-      else if (sp.x === p.x && sp.y === p.y && !sim.simLeft) {
-        const jabbed = [...before.values()].some((m) => (after.get(m.uid)?.hp ?? 0) < m.hp);
-        label = jabbed ? `Spear jab ${c.dir}` : `Work ${c.dir}`;
-      } else {
+      else if (sp.x === p.x && sp.y === p.y && !sim.simLeft) label = `Work ${c.dir}`;
+      else {
         const t = TERRAIN[sr.tiles[idx(sp.x, sp.y)]];
         const near = threats(state).reduce((a, m) => Math.min(a, cheb(m.x, m.y, sp.x, sp.y)), 99);
         const was = threats(state).reduce((a, m) => Math.min(a, cheb(m.x, m.y, p.x, p.y)), 99);
@@ -124,20 +126,35 @@ export function forecast(state) {
     out.push({ ...c, label, parts, hpAfter: sp.hp, dHp, expo, staCost, kills, score, dead: sim.phase === 'dead' });
   }
   out.sort((a, b) => b.score - a.score);
+  // One row per distinct outcome: two steps that end with the same hp, exposure, stamina and
+  // effects are the same choice, so only the better-scored one is listed.
+  const outcome = (o) => [o.dHp, o.expo, o.staCost, [...o.parts].sort().join('|')].join('/');
+  const distinct = [];
   const seen = new Set();
-  const top = [];
   for (const o of out) {
-    if (seen.has(o.label)) continue;
-    seen.add(o.label);
-    top.push(o);
-    if (top.length === 5) break;
+    const k = outcome(o);
+    if (seen.has(k) || distinct.some((d) => d.label === o.label)) continue;
+    seen.add(k);
+    distinct.push(o);
   }
-  // Keep the best gear play (brace, flare, firepot) and the plain "attack" line in view, so the
-  // panel shows what the gear offers and what the clever option beats.
-  const gear = out.find((o) => ['brace', 'flare', 'throw'].includes(o.action.type));
-  if (gear && !seen.has(gear.label) && top.length >= 4) { top[3] = gear; seen.add(gear.label); }
-  const plain = out.find((o) => o.label.startsWith('Attack') && !seen.has(o.label));
-  if (plain && top.length === 5) top[4] = plain;
+  const top = distinct.slice(0, 5);
+  // Keep the best gear play (brace, flare, firepot, jab) and the plain "attack" line in view, so
+  // the panel shows what the gear offers and what the clever option beats. They displace the
+  // lowest-scored rows; the list stays in score order.
+  const pin = (o) => {
+    if (!o) return;
+    if (top.includes(o)) { o.pinned = true; return; }
+    if (top.length < 5) top.push(o);
+    else {
+      const drop = top.map((t, i) => [t, i]).reverse().find(([t]) => !t.pinned);
+      if (drop) top[drop[1]] = o;
+    }
+    o.pinned = true;
+  };
+  pin(distinct.find((o) => ['brace', 'flare', 'throw', 'jab'].includes(o.action.type)));
+  pin(distinct.find((o) => o.label.startsWith('Attack')));
+  top.sort((a, b) => b.score - a.score);
+  top.all = out;
   return top;
 }
 

@@ -56,8 +56,8 @@ export function drawHelp(ctx) {
     ['Shove: S then a direction (or Shift+arrow). Costs 2 stamina (1 with buckler). Pushes 1 tile and staggers;', ''],
     ['  into a chasm the foe falls, into rock it takes 2, on ice it slides on.', ''],
     ['1-5: take an option from the TACTICS panel. Each was played one turn ahead on a copy of the run.', ''],
-    ['Shift+B or X brace (spear) · F flare (lantern + oil) · T firepot · E eat · M atlas · A autopilot · R restart', ''],
-    ['', ''],
+    ['Spear: Shift+J then a direction jabs a foe 2 tiles off; Shift+B or X braces (4 to a foe stepping in).', ''],
+    ['F flare (lantern + oil) · T firepot · E eat · M atlas · A autopilot (one turn) · R restart', ''],
     ['READING FOES', '#ffd36b'],
     ['Red tiles = where a foe strikes next turn. BITE follows you while you stay adjacent.', ''],
     ['LUNGE, CHARGE, ROCK, AIM and SLAM are committed to their tiles: step out of them, or step so that', ''],
@@ -81,7 +81,7 @@ export function drawAtlas(ctx, state) {
   const q = state.pass.quest;
   const tw = 20, th = 10, cw = 10, ch = 15;
   const boxW = tw * cw, boxH = th * ch + 30;
-  const gapX = 32, gapY = 22;
+  const gapX = 32, gapY = 12;
   const ox = mapX + 18, oy = mapY + 14;
   const pos = (r) => [ox + r.gx * (boxW + gapX), oy + r.gy * (boxH + gapY)];
   for (const e of state.pass.edges) {
@@ -156,7 +156,7 @@ export function drawAtlas(ctx, state) {
     ].filter(Boolean).join(' · ');
     text(ctx, tags, rx + 6, ry + 22, changed ? '#ff8ae0' : rumour && rumour.status === 'true' ? '#ffd36b' : '#9aa6c0', 10);
   }
-  text(ctx, 'ATLAS · M to close · solid = path, dashed = loop, ^ = rope gate, magenta = changed on the way back', mapX + 4, mapY + 592, '#9aa6c0', 11);
+  text(ctx, 'ATLAS · M to close · solid = path, dashed = loop, ^ = rope gate, magenta = changed on the way back', mapX + 4, oy + 3 * boxH + 2 * gapY + 10, '#9aa6c0', 11);
 }
 
 function rank(t) {
@@ -175,7 +175,10 @@ export function drawOutcome(ctx, state) {
   text(ctx, won ? 'THE CALL IS ANSWERED' : 'THE MOUNTAIN KEEPS YOU', 60, 90, won ? '#8cff9c' : '#ff6a6a', 40, 'bold');
   text(ctx, won ? `You walked into camp on turn ${state.turn} with the quest done.` : `Died in ${r.name} (region ${r.number}/9) on turn ${state.turn}: ${s.cause}.`, 60, 136, '#ffffff', 18, 'bold');
   text(ctx, `Quest: ${q.title} — ${q.done ? (won ? 'COMPLETED and returned' : 'done, but you never made it down') : 'NOT completed'}`, 60, 166, q.done ? '#ffd36b' : '#ff9a7a', 16);
-  const kills = Object.entries(s.kills).map(([k, n]) => `${n} ${BESTIARY[k].name}`).join(', ') || 'none';
+  // Short names, most first, so the whole tally fits on its row.
+  const tally = Object.entries(s.kills).sort((a, b) => b[1] - a[1]);
+  const total = tally.reduce((a, [, n]) => a + n, 0);
+  const kills = total ? `${total}: ${tally.map(([k, n]) => `${n} ${BESTIARY[k].name.split(' ').pop()}`).join(', ')}` : 'none';
   const gear = Object.keys(state.player.gear).map((g) => GEAR[g].name).join(', ') || 'none';
   const rumour = q.rumours.map((x) => `R${state.pass.regions[x.region].number} ${x.status === 'true' ? '✓' : x.status === 'false' ? '✗' : '?'}`).join('  ');
   const rows = [
@@ -197,10 +200,17 @@ export function drawOutcome(ctx, state) {
     ctx.fillStyle = i % 2 ? '#0e1320' : '#121a2a';
     ctx.fillRect(56, y - 13, 700, 26);
     text(ctx, k, 68, y, '#9aa6c0', 15, 'bold');
-    text(ctx, v.length > 52 ? v.slice(0, 51) + '…' : v, 300, y, '#ffffff', 15);
+    if (v.length <= 50) text(ctx, v, 300, y, '#ffffff', 15);
+    else {
+      // A long value (a big kill tally) takes two smaller lines instead of being cut off.
+      const cut = v.lastIndexOf(', ', Math.ceil(v.length / 2) + 4);
+      const [a, b] = cut > 0 ? [v.slice(0, cut + 1), v.slice(cut + 2)] : [v.slice(0, 60), v.slice(60)];
+      text(ctx, a, 300, y - 6, '#ffffff', 12);
+      text(ctx, b.length > 64 ? b.slice(0, 63) + '…' : b, 300, y + 7, '#ffffff', 12);
+    }
   });
   text(ctx, 'R  same seed again      N  new seed', 60, 600, '#ffd36b', 18, 'bold');
   const last = state.log.slice(-4);
   last.forEach((l, k) => text(ctx, l.text.slice(0, 88), 60, 640 + k * 22, '#8a94a8', 13));
-  text(ctx, CREDITS, 60, 748, '#6a7488', 12);
+  // The credits stay on screen in the footer line below.
 }

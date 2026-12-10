@@ -74,25 +74,40 @@ export function drawPanel(ctx, state, options) {
   });
   text(ctx, q.clueFound ? `Clue (waystone): ${target.name}, R${target.number}. ${q.fearLine}.` : `True clue: read the waystone ? in ${regions.find((r) => r.waystone).name} (R${regions.find((r) => r.waystone).number}).`, x + 10, 204, '#ffe27a', 11);
 
-  // Gear.
-  box(ctx, x, 234, w, 136, 'GEAR · what it opens', '#9fe4ff');
-  Object.entries(GEAR).forEach(([id, g], k) => {
+  // Gear: what is carried, and what a hazard here or next door calls for; the rest is one line.
+  const here = curRegion(state);
+  const near = new Set([here.id, ...Object.values(here.exits).map((e) => e.to)]);
+  const hazardOf = (id) => Object.entries(HAZARD_GEAR).find(([, gid]) => gid === id)?.[0];
+  const hazardRegions = (hz) => regions.filter((r) => (hz === 'cliff' ? Object.values(r.exits).some((e) => e.cliff) : r.hazards.includes(hz)));
+  const rows = [];
+  const later = [];
+  for (const [id, g] of Object.entries(GEAR)) {
+    const hz = hazardOf(id);
     const has = !!p.gear[id];
+    const wanted = hz && hazardRegions(hz).filter((r) => near.has(r.id));
+    if (has) rows.push([g, g.use, true]);
+    else if (wanted && wanted.length) rows.push([g, `NEEDED: ${hz} in ${wanted.map((r) => 'R' + r.number).join(' ')}`, false]);
+    else later.push(g.name);
+  }
+  const gearH = 14 + (rows.length + (later.length ? 1 : 0)) * 17;
+  box(ctx, x, 234, w, gearH, `GEAR · ${Object.keys(p.gear).length}/7 carried · what it opens`, '#9fe4ff');
+  rows.forEach(([g, note, has], k) => {
     const yy = 250 + k * 17;
-    glyph(ctx, g.ch, x + 16, yy, has ? g.fg : '#3a4250', 14);
-    text(ctx, g.name.padEnd(13), x + 28, yy, has ? '#e8f0ff' : '#5a6272', 12, 'bold');
-    const hz = Object.entries(HAZARD_GEAR).find(([, gid]) => gid === id)?.[0];
-    const where = hz ? regions.filter((r) => (hz === 'cliff' ? Object.values(r.exits).some((e) => e.cliff) : r.hazards.includes(hz))).map((r) => 'R' + r.number).join(' ') : '';
-    const note = has ? g.use : hz ? `missing: ${hz} in ${where}` : 'not found yet';
-    text(ctx, note, x + 132, yy, has ? '#a8d8ff' : hz ? '#c07a7a' : '#5a6272', 11);
+    glyph(ctx, g.ch, x + 16, yy, has ? g.fg : '#5a4040', 14);
+    text(ctx, g.name.padEnd(13), x + 28, yy, has ? '#e8f0ff' : '#c07a7a', 12, 'bold');
+    text(ctx, note, x + 132, yy, has ? '#a8d8ff' : '#ff9a7a', 11, has ? 'normal' : 'bold');
   });
+  if (later.length) text(ctx, `not found yet: ${later.join(', ')}`, x + 12, 250 + rows.length * 17, '#5a6272', 11);
 
-  // The pass, 3x3.
-  drawPassMini(ctx, state, x, 382, w, 120);
-
-  // Tactics.
-  drawTactics(ctx, state, options, x, 514, w, 262);
+  // The pass, 3x3, then the tactics box takes all the height that is left.
+  const passY = 234 + gearH + 12;
+  drawPassMini(ctx, state, x, passY, w, 120);
+  const tacY = passY + 132;
+  drawTactics(ctx, state, options, x, tacY, w, 776 - tacY);
 }
+
+/** Where the tactics rows sit on screen, so a click can find the option under it. */
+export const TACTICS_ROWS = { y: 0, rowH: 1 };
 
 function drawPassMini(ctx, state, x, y, w, h) {
   box(ctx, x, y, w, h, 'THE PASS · 9 REGIONS', '#c9b8ff');
@@ -140,11 +155,14 @@ function drawTactics(ctx, state, options, x, y, w, h) {
   const why = here.map((t) => `${t.who} ${t.dmg}`).join(' + ');
   const line = `Stand still: take ${hold}${why ? ` (${why})` : ''} · option 1: take ${Math.max(0, p.hp - options[0].hpAfter)}`;
   text(ctx, line.length > 70 ? `Stand still: take ${hold} · option 1: take ${Math.max(0, p.hp - options[0].hpAfter)}` : line, x + 12, y + 17, '#ffe27a', 12, 'bold');
+  const rowH = Math.min(56, Math.floor((h - 36) / 5));
+  TACTICS_ROWS.y = y + 34 - 10;
+  TACTICS_ROWS.rowH = rowH;
   options.forEach((o, n) => {
-    const yy = y + 44 + n * 44;
+    const yy = y + 44 + n * rowH;
     const best = n === 0;
     ctx.fillStyle = best ? '#123020' : '#121822';
-    ctx.fillRect(x + 6, yy - 10, w - 12, 39);
+    ctx.fillRect(x + 6, yy - 10, w - 12, rowH - 5);
     text(ctx, `${n + 1}`, x + 18, yy + 2, best ? '#60ff90' : '#9ad0ff', 18, 'bold', 'center');
     text(ctx, `[${o.key}] ${o.label}`, x + 34, yy, '#ffffff', 13, 'bold');
     const hpCol = o.dead ? '#ff4040' : o.dHp < 0 ? '#ff9a7a' : '#8cff9c';
@@ -155,8 +173,15 @@ function drawTactics(ctx, state, options, x, y, w, h) {
       ...o.parts,
       o.staCost > 0 ? `sta -${o.staCost}` : '',
       `next turn ${o.expo ? 'exposed ' + o.expo : 'safe'}`,
-    ].filter(Boolean).join(' · ');
-    text(ctx, outcome, x + 34, yy + 16, hpCol, 12);
+    ].filter(Boolean);
+    // Wrap onto a second line rather than run off the panel.
+    const lines = [''];
+    for (const part of outcome) {
+      const cur = lines[lines.length - 1];
+      if (cur && (cur + ' · ' + part).length > 62 && lines.length < 2 && rowH >= 50) lines.push(part);
+      else lines[lines.length - 1] = cur ? `${cur} · ${part}` : part;
+    }
+    lines.forEach((l, k) => text(ctx, l.length > 66 ? l.slice(0, 65) + '…' : l, x + 34, yy + 16 + k * 15, hpCol, 12));
   });
 }
 
@@ -180,7 +205,7 @@ function drawJourney(ctx, state, x, y, w) {
     ['HERE', `${awake} awake foe${awake === 1 ? '' : 's'} in ${r.name}; none in reach. Red tiles show their next move.`, '#c8d0e0'],
     ['RUN', `turn ${state.turn} · regions ${s.regions}/9 · slain ${Object.values(s.kills).reduce((a, b) => a + b, 0)} · chasm falls ${s.falls} · dodged ${s.dodges}`, '#c8d0e0'],
     ['GEAR', `${Object.keys(p.gear).length}/7 found · unexplored hazards: ${ahead}`, '#9fe4ff'],
-    ['KEYS', 'arrows move · S+dir shove · 1-5 take an option · A autopilot · M atlas', '#8a94a8'],
+    ['KEYS', 'arrows move · S+dir shove · Shift+J+dir spear jab · 1-5 take an option · A autopilot · M atlas', '#8a94a8'],
   ];
   lines.forEach(([k, v, col], i) => {
     const yy = y + 22 + i * 44;
