@@ -5,12 +5,12 @@
 
 import { createRun } from './state.js';
 import { T, W, H, TERRAIN } from './data/terrain.js';
-import { idx, inMap } from './regiongen.js';
+import { idx, inMap, stepIn } from './regiongen.js';
 import { makeMonster } from './populate.js';
 import { planIntent, cheb, monsterAt } from './ai.js';
 import { clearLine, computeFov } from './fov.js';
 import { act, enterRegion, log } from './rules.js';
-import { regionRoute, OPPOSITE } from './passgen.js';
+import { regionRoute } from './passgen.js';
 import { forecast } from './forecast.js';
 import { autopilotStep } from './autopilot.js';
 
@@ -159,19 +159,35 @@ function homeward(seed) {
     computeFov(state);
     act(state, { type: 'move', dx: foe.x - side[0], dy: foe.y - side[1] });
   }
-  // One region down the way home.
+  // Down the way home to the first region an avalanche buried (else the next one down).
   const route = regionRoute(pass.regions, target.id, pass.start);
-  const next = pass.regions[route[1]];
-  const fromDir = Object.entries(next.exits).find(([, e]) => e.to === target.id)[0];
+  const buried = (id, n) => n > 0 && n < route.length - 1 && pass.regions[id].aftermath.some((a) => a.startsWith('avalanche'));
+  let k = route.findIndex((id, n) => buried(id, n) && !pass.regions[id].hazards.includes('dark'));
+  if (k < 1) k = route.findIndex(buried);
+  if (k < 1) k = 1;
+  for (let n = 1; n < k; n++) travel(state, route[n], false);
+  const next = pass.regions[route[k]];
+  const fromDir = Object.entries(next.exits).find(([, e]) => e.to === route[k - 1])[0];
   enterRegion(state, next.id, fromDir);
-  const towardCamp = route[2] !== undefined ? Object.entries(next.exits).find(([, e]) => e.to === route[2]) : null;
+  const towardCamp = route[k + 1] !== undefined ? Object.entries(next.exits).find(([, e]) => e.to === route[k + 1]) : null;
   if (towardCamp) {
-    const [d, e] = towardCamp;
-    const v = { N: [0, 1], S: [0, -1], E: [-1, 0], W: [1, 0] }[d];
-    for (let k = 9; k < 20; k++) {
-      const x = e.x + v[0] * k, y = e.y + v[1] * k;
-      if (inMap(x, y) && TERRAIN[next.tiles[idx(x, y)]].walk && !monsterAt(next, x, y)) { place(state, next.id, x, y); break; }
+    // Stand 6-10 tiles short of the buried exit, with the rubble in plain sight.
+    const [dir, ex] = towardCamp;
+    let e = stepIn(ex, dir, 3);
+    for (let i = 0, far = 99; i < W * H; i++) {
+      const d = Math.abs((i % W) - 30) + Math.abs(((i / W) | 0) - 15);
+      if (next.changed[i] && next.tiles[i] === T.RUBBLE && d < far) { far = d; e = { x: i % W, y: (i / W) | 0 }; }
     }
+    let best = null;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const d = cheb(x, y, e.x, e.y);
+      const i = idx(x, y);
+      if (d < 3 || d > 7 || !next.reach[i] || next.changed[i] || !TERRAIN[next.tiles[i]].walk || next.tiles[i] === T.EXIT || monsterAt(next, x, y)) continue;
+      if (!clearLine(next, x, y, e.x, e.y)) continue;
+      const score = Math.abs(d - 5) + Math.abs(x - 30) / 30;
+      if (!best || score < best.score) best = { x, y, score };
+    }
+    if (best) place(state, next.id, best.x, best.y);
   }
   for (let i = 0; i < W * H; i++) if (next.reach[i] || next.changed[i]) next.seen[i] = 1;
   const hunters = next.monsters.filter((m) => m.hunter);
@@ -184,12 +200,12 @@ function homeward(seed) {
   });
   computeFov(state);
   for (const m of next.monsters) planIntent(state, m);
-  void OPPOSITE;
   return state;
 }
 
+/** The return scene played on by the autopilot until the run really ends, death or camp. */
 function ending(seed) {
-  const state = fresh(seed);
+  const state = homeward(seed);
   for (let k = 0; k < 6000 && state.phase === 'play'; k++) autopilotStep(state, forecast(state));
   if (state.phase === 'play') {
     state.player.hp = 0;

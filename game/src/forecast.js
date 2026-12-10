@@ -22,24 +22,31 @@ export function threats(state) {
   return curRegion(state).monsters.filter((m) => m.hp > 0 && m.awake && !m.hidden && state.vis && state.vis[idx(m.x, m.y)] && cheb(m.x, m.y, p.x, p.y) <= 7);
 }
 
-/** Damage the adventurer at (x, y) takes next world turn if nothing changes. */
-export function exposure(state, x, y) {
+/** Each shown intent that would land on (x, y) next world turn: [{ who, kind, dmg }]. */
+export function threatsOn(state, x, y) {
   const region = curRegion(state);
   const p = state.player;
-  let total = 0;
+  const hits = [];
   for (const m of region.monsters) {
     const it = m.intent;
     if (!it || m.hp <= 0 || m.stun > 0) continue;
-    if (it.kind === 'bite' || it.kind === 'slam') { if (cheb(m.x, m.y, x, y) === 1) total += takenFrom(p, it.dmg); }
-    else if (it.kind === 'lunge' || it.kind === 'charge' || it.kind === 'throw') { if (it.tiles.some(([tx, ty]) => tx === x && ty === y)) total += takenFrom(p, it.dmg); }
+    let lands = false;
+    if (it.kind === 'bite' || it.kind === 'slam') lands = cheb(m.x, m.y, x, y) === 1;
+    else if (it.kind === 'lunge' || it.kind === 'charge' || it.kind === 'throw') lands = it.tiles.some(([tx, ty]) => tx === x && ty === y);
     else if (it.kind === 'aim') {
       for (const [tx, ty] of it.tiles) {
-        if (tx === x && ty === y) { total += takenFrom(p, it.dmg); break; }
+        if (tx === x && ty === y) { lands = true; break; }
         if (monsterAt(region, tx, ty)) break;
       }
     }
+    if (lands) hits.push({ who: BESTIARY[m.kind].name.split(' ').pop(), kind: it.kind, dmg: takenFrom(p, it.dmg) });
   }
-  return total;
+  return hits;
+}
+
+/** Damage the adventurer at (x, y) takes next world turn if nothing changes. */
+export function exposure(state, x, y) {
+  return threatsOn(state, x, y).reduce((s, h) => s + h.dmg, 0);
 }
 
 function candidates(state) {

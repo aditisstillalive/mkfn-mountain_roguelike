@@ -41,7 +41,6 @@ export function hurtPlayer(state, dmg, cause, chill = 0, raw = false) {
   if (p.hp <= 0 && state.phase === 'play') {
     state.phase = 'dead';
     state.stats.cause = cause;
-    log(state, `You die: ${cause}.`, 'bad');
   }
   return real;
 }
@@ -107,6 +106,8 @@ export function act(state, action) {
   if (!cost) return false;
   for (let k = 0; k < cost && state.phase === 'play'; k++) endTurn(state);
   p.braced = false;
+  // Logged last, after the blow that caused it.
+  if (state.phase === 'dead') log(state, `You die: ${state.stats.cause}. The run is over.`, 'bad');
   return true;
 }
 
@@ -364,6 +365,7 @@ export function enterRegion(state, regionId, fromDir) {
   let spot = stepIn(e, fromDir, 1);
   if (monsterAt(r, spot.x, spot.y)) spot = stepIn(e, fromDir, 2);
   p.region = regionId; p.x = spot.x; p.y = spot.y;
+  state.hits = [];
   if (!state.stats.route.length || state.stats.route[state.stats.route.length - 1] !== regionId) state.stats.route.push(regionId);
   if (!r.visited) { r.visited = true; state.stats.regions++; }
   log(state, `Region ${r.number}/9 · ${r.name}${r.hazards.length ? ' · hazard: ' + r.hazards.join(', ') : ''}.`, 'region');

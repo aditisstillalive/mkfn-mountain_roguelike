@@ -5,9 +5,9 @@
 
 import { LAYOUT, FONT, text, glyph } from './render.js';
 import { GEAR } from './data/gear.js';
-import { BESTIARY } from './data/bestiary.js';
 import { HAZARD_GEAR } from './data/biomes.js';
 import { curRegion, playerAtk, playerDef, shoveCost } from './rules.js';
+import { threatsOn } from './forecast.js';
 
 export const CREDITS = 'Credits: art is ASCII text drawn by the game itself (DejaVu Sans Mono / system mono). No asset packs used. Original game & code.';
 const TONE = { bad: '#ff7a7a', good: '#8cff9c', warn: '#ffc46b', clue: '#ffe27a', gear: '#9fe4ff', region: '#c9b8ff', change: '#ff8ae0' };
@@ -131,7 +131,6 @@ function drawPassMini(ctx, state, x, y, w, h) {
 }
 
 function drawTactics(ctx, state, options, x, y, w, h) {
-  const engaged = options.length ? new Set() : null;
   box(ctx, x, y, w, h, 'TACTICS · every option played 1 turn ahead', '#60ff90');
   if (!options.length) {
     const r = curRegion(state);
@@ -142,11 +141,17 @@ function drawTactics(ctx, state, options, x, y, w, h) {
     return;
   }
   const p = state.player;
+  // The stakes: what standing still costs, and who deals it.
+  const here = threatsOn(state, p.x, p.y);
+  const hold = here.reduce((s, t) => s + t.dmg, 0);
+  const why = here.map((t) => `${t.who} ${t.dmg}`).join(' + ');
+  const line = `Stand still: take ${hold}${why ? ` (${why})` : ''} · option 1: take ${Math.max(0, p.hp - options[0].hpAfter)}`;
+  text(ctx, line.length > 70 ? `Stand still: take ${hold} · option 1: take ${Math.max(0, p.hp - options[0].hpAfter)}` : line, x + 12, y + 17, '#ffe27a', 12, 'bold');
   options.forEach((o, n) => {
-    const yy = y + 20 + n * 47;
+    const yy = y + 44 + n * 44;
     const best = n === 0;
     ctx.fillStyle = best ? '#123020' : '#121822';
-    ctx.fillRect(x + 6, yy - 10, w - 12, 42);
+    ctx.fillRect(x + 6, yy - 10, w - 12, 39);
     text(ctx, `${n + 1}`, x + 18, yy + 2, best ? '#60ff90' : '#9ad0ff', 18, 'bold', 'center');
     text(ctx, `[${o.key}] ${o.label}`, x + 34, yy, '#ffffff', 13, 'bold');
     const hpCol = o.dead ? '#ff4040' : o.dHp < 0 ? '#ff9a7a' : '#8cff9c';
@@ -158,9 +163,8 @@ function drawTactics(ctx, state, options, x, y, w, h) {
       o.staCost > 0 ? `sta -${o.staCost}` : '',
       `next turn ${o.expo ? 'exposed ' + o.expo : 'safe'}`,
     ].filter(Boolean).join(' · ');
-    text(ctx, outcome, x + 34, yy + 17, hpCol, 12);
+    text(ctx, outcome, x + 34, yy + 16, hpCol, 12);
   });
-  void engaged;
 }
 
 export function drawLog(ctx, state) {
@@ -178,9 +182,4 @@ export function drawFooter(ctx) {
   ctx.fillRect(0, LAYOUT.height - 20, LAYOUT.width, 20);
   text(ctx, CREDITS, 8, LAYOUT.height - 10, '#7a849a', 11);
   text(ctx, 'arrows move · S+dir shove · 1-5 option · M atlas · ? help', LAYOUT.width - 8, LAYOUT.height - 10, '#9aa6c0', 11, 'bold', 'right');
-}
-
-export function intentWord(m) {
-  const b = BESTIARY[m.kind];
-  return `${b.name}: ${m.intent ? m.intent.kind : 'idle'}`;
 }

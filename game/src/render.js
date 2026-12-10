@@ -20,8 +20,8 @@ export function dim(hex, f = 0.38) {
     let h = hex.slice(1);
     if (h.length === 3) h = h.split('').map((c) => c + c).join('');
     const n = parseInt(h.slice(0, 6), 16);
-    const r = ((n >> 16) & 255) * f, g = ((n >> 8) & 255) * f, b = (n & 255) * f;
-    dimCache.set(key, `rgb(${r | 0},${g | 0},${b | 0})`);
+    const c = (v) => Math.min(255, v * f) | 0;
+    dimCache.set(key, `rgb(${c((n >> 16) & 255)},${c((n >> 8) & 255)},${c(n & 255)})`);
   }
   return dimCache.get(key);
 }
@@ -57,6 +57,8 @@ const INTENT_TAG = {
   flee: () => 'FLEES', stunned: () => 'STAGGERED', rest: () => 'SLOW', reload: () => 'RELOAD', sleep: () => 'z',
 };
 const CALM = new Set(['flee', 'stunned', 'rest', 'reload', 'sleep']);
+const GRAIN = { '.': ['.', '.', '.', ',', '`', '.', "'"], ',': [',', ',', '"', '.', ',', ';'] };
+const hash = (x, y, z) => ((Math.imul(x * 73856093 ^ y * 19349663 ^ z * 83492791, 0x9e3779b1) >>> 0) % 997);
 
 export function drawMap(ctx, state, options = []) {
   const { cw, ch, mapX, mapY, cols, rows } = LAYOUT;
@@ -74,13 +76,17 @@ export function drawMap(ctx, state, options = []) {
     const t = TERRAIN[region.tiles[i]];
     const lit = vis[i];
     const [px, py] = at(x, y);
-    ctx.fillStyle = lit ? t.bg : dim(t.bg, 0.7);
+    // Ground texture: a stable per-tile grain so open ground reads as stone, scree or snow.
+    const grain = hash(x, y, region.id);
+    const ground = t.ch === '.' || t.ch === ',';
+    ctx.fillStyle = dim(t.bg, (lit ? 1.45 : 0.85) + (ground ? (grain % 7) * 0.05 : 0));
     ctx.fillRect(px, py, cw, ch);
     if (region.changed[i]) {
       ctx.fillStyle = lit ? 'rgba(255,70,210,0.36)' : 'rgba(255,70,210,0.2)';
       ctx.fillRect(px, py, cw, ch);
     }
-    if (t.ch !== ' ') glyph(ctx, t.ch, px + cw / 2, py + ch / 2 + 1, lit ? t.fg : dim(t.fg, 0.55), 23, t.ch === '.' || t.ch === ',' ? 'normal' : 'bold');
+    const g = ground ? GRAIN[t.ch][grain % GRAIN[t.ch].length] : t.ch;
+    if (g !== ' ') glyph(ctx, g, px + cw / 2, py + ch / 2 + 1, lit ? t.fg : dim(t.fg, 0.62), 23, ground ? 'normal' : 'bold');
   }
 
   for (const f of region.fires || []) {
@@ -172,6 +178,25 @@ export function drawMap(ctx, state, options = []) {
     text(ctx, `-${h.n}`, s[0] + cw / 2, s[1] + ch + 0.5, h.you ? '#ff6060' : '#ffe080', 12, 'bold', 'center');
   }
 
-  // Edge-of-window hint: where the region continues.
-  text(ctx, `${region.name} · view ${cam.x},${cam.y} of 60x30`, mapX + cols * cw - 4, mapY + rows * ch - 8, '#56607a', 10, 'normal', 'right');
+  drawBanner(ctx, state, region);
+}
+
+/** Region banner over the map's top edge: where you are, its hazard, and on the way back what changed. */
+function drawBanner(ctx, state, region) {
+  const { mapX, cols, rows, cw, ch } = LAYOUT;
+  const hz = region.hazards.length ? region.hazards.map((h) => h.toUpperCase()).join(' + ') : 'NO HAZARD';
+  const head = `R${region.number}/9 ${region.name.toUpperCase()} · ${hz}`;
+  const changed = state.pass.quest.done && region.aftermath && region.aftermath.length;
+  const sub = changed ? `CHANGED SINCE YOUR CLIMB: ${region.aftermath.join(' · ')}` : '';
+  ctx.font = `bold 13px ${FONT}`;
+  const w = Math.max(ctx.measureText(head).width, sub ? ctx.measureText(sub).width : 0) + 16;
+  const h = sub ? 38 : 21;
+  const y = LAYOUT.mapY + rows * ch - h - 4;
+  ctx.fillStyle = '#05070be0';
+  ctx.fillRect(mapX + 4, y, Math.min(w, cols * cw - 8), h);
+  ctx.strokeStyle = changed ? '#ff70d0' : '#4a5878';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(mapX + 4.5, y + 0.5, Math.min(w, cols * cw - 8) - 1, h - 1);
+  text(ctx, head, mapX + 12, y + 11, '#ffe9a8', 13, 'bold');
+  if (sub) text(ctx, sub, mapX + 12, y + 28, '#ff9ae6', 13, 'bold');
 }

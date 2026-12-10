@@ -2,5 +2,5 @@
   { "name": "1-encounter.png", "query": "?shot=cover&seed=7" },
   { "name": "2-atlas.png", "query": "?shot=atlas&seed=7" },
   { "name": "3-return.png", "query": "?shot=return&seed=7" },
-  { "name": "4-outcome.png", "query": "?shot=end&seed=24" }
+  { "name": "4-outcome.png", "query": "?shot=end&seed=42" }
 ]
