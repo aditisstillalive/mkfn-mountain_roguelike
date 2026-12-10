@@ -64,20 +64,56 @@ function checkShots(dir: string): string[] {
   return problems;
 }
 
+/**
+ * The gate's references rule, in brief: nothing in index.html or the game's modules may load
+ * over the network. Flags any http(s) or protocol-relative URL in a src/href attribute or an
+ * import specifier (plain <a href> credit links are allowed, as the gate allows them).
+ */
+function checkReferences(gameDir: string): string[] {
+  const problems: string[] = [];
+  const html = readFileSync(join(gameDir, 'index.html'), 'utf8');
+  for (const m of html.matchAll(/<(script|link|img|source|video|audio|iframe)\b[^>]*\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
+    if (/^(?:[a-z]+:)?\/\//i.test(m[2]) && !m[2].startsWith('data:')) problems.push(`index.html <${m[1]}> loads ${m[2]}`);
+  }
+  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.m?js$/.test(e.name) ? [join(dir, e.name)] : []));
+  for (const file of walk(gameDir)) {
+    const code = readFileSync(file, 'utf8');
+    for (const m of code.matchAll(/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+      const spec = m[1] ?? m[2];
+      if (/^(?:[a-z]+:)?\/\//i.test(spec)) problems.push(`${file.slice(gameDir.length + 1)} imports ${spec}`);
+    }
+  }
+  return problems;
+}
+
+/** Bytes of game source the dossier's text counts (html/js/css/json, not vendor/ or *.min.*), against its 160 KiB cap. */
+function sourceBytes(gameDir: string): number {
+  const walk = (dir: string): number => readdirSync(dir, { withFileTypes: true }).reduce((sum, e) => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return e.name === 'vendor' ? sum : sum + walk(path);
+    return /\.(?:html|m?js|css|json)$/i.test(e.name) && !/\.min\./i.test(e.name) ? sum + statSync(path).size : sum;
+  }, 0);
+  return walk(gameDir);
+}
+
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 
-const problems = checkShots(join(out, 'screenshots'));
+const src = sourceBytes(join(out, 'game'));
+console.log(`main.ts: game source ${src} bytes of the dossier's ${CAPS.text_max_bytes} byte text cap (${Math.round((100 * src) / CAPS.text_max_bytes)}%)`);
+if (src > CAPS.text_max_bytes * 0.97) console.warn('main.ts: warning: source is near the text cap; the judge outline would be cut short');
+console.log(`main.ts: screenshots, cover first: ${readdirSync(join(out, 'screenshots')).filter((n) => !n.startsWith('.')).sort().join(', ')}`);
+
+const problems = [...checkShots(join(out, 'screenshots')), ...checkReferences(join(out, 'game'))];
 if (problems.length) {
-  console.error(`main.ts: screenshots refused:\n  ${problems.join('\n  ')}`);
+  console.error(`main.ts: entry refused before the dossier:\n  ${problems.join('\n  ')}`);
   process.exitCode = 1;
 } else {
   try {
     const dossier = buildDossier(out, CAPS);
     writeFileSync(join(out, 'dossier.json'), dossier);
-    const src = readdirSync(join(out, 'game', 'src'), { recursive: true }).length;
-    console.log(`main.ts: dossier.json ${dossier.length} bytes; game/src holds ${src} entries; ${statSync(join(out, 'game', 'index.html')).size} byte index.html`);
+    console.log(`main.ts: dossier.json written, ${dossier.length} bytes (gate cap 1.5 MiB)`);
   } catch (err) {
     if (!(err instanceof DossierError)) throw err;
     console.error(`main.ts: no dossier.json written: ${err.message}${err.limit ? ` (cap: ${err.limit})` : ''}`);

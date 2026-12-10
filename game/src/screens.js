@@ -2,8 +2,8 @@
 // (each drawn as an ASCII thumbnail with its links, gates, hazards, rumours and changes), the
 // help card, and the run's end, which reports the outcome, the cause, the route and the tallies.
 
-import { LAYOUT, FONT, text, glyph, dim } from './render.js';
-import { TERRAIN, W, H } from './data/terrain.js';
+import { LAYOUT, text, glyph } from './render.js';
+import { TERRAIN, W } from './data/terrain.js';
 import { BESTIARY } from './data/bestiary.js';
 import { GEAR } from './data/gear.js';
 import { CREDITS } from './hud.js';
@@ -196,6 +196,4 @@ export function drawOutcome(ctx, state) {
   const last = state.log.slice(-4);
   last.forEach((l, k) => text(ctx, l.text.slice(0, 88), 60, 640 + k * 22, '#8a94a8', 13));
   text(ctx, CREDITS, 60, 748, '#6a7488', 12);
-  void dim;
-  void FONT;
 }

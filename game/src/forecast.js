@@ -132,7 +132,10 @@ export function forecast(state) {
     top.push(o);
     if (top.length === 5) break;
   }
-  // Keep the plain "attack the nearest" line in view, so the panel shows what the clever option beats.
+  // Keep the best gear play (brace, flare, firepot) and the plain "attack" line in view, so the
+  // panel shows what the gear offers and what the clever option beats.
+  const gear = out.find((o) => ['brace', 'flare', 'throw'].includes(o.action.type));
+  if (gear && !seen.has(gear.label) && top.length >= 4) { top[3] = gear; seen.add(gear.label); }
   const plain = out.find((o) => o.label.startsWith('Attack') && !seen.has(o.label));
   if (plain && top.length === 5) top[4] = plain;
   return top;

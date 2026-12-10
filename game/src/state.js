@@ -18,7 +18,7 @@ export function createRun(seed) {
     phase: 'play',
     player: {
       region: start.id, x: 30, y: 16, hp: 20, maxHp: 20, sta: 6, maxSta: 6, warmth: 10, maxWarmth: 10,
-      gear: {}, sup: { ration: 2, firepot: 1, oil: 0 }, braced: false, carrying: false,
+      gear: {}, sup: { ration: 3, firepot: 1, oil: 0 }, braced: false, carrying: false,
     },
     log: [],
     hits: [],

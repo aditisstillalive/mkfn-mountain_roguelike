@@ -26,7 +26,7 @@ export const TERRAIN = [
   { name: 'rock', ch: '#', fg: '#8b8173', bg: '#2a2520', opaque: 1 },
   { name: 'cliff band', ch: '^', fg: '#e0a050', bg: '#3a2a18', opaque: 1, climb: 1 },
   { name: 'pine', ch: '♣', fg: '#3fae5a', bg: '#10251a', opaque: 1, cover: 1 },
-  { name: 'chasm', ch: ':', fg: '#2b3550', bg: '#020306', fall: 1 },
+  { name: 'chasm', ch: ':', fg: '#6f86c8', bg: '#000000', fall: 1 },
   { name: 'rope bridge', ch: '=', fg: '#d8b070', bg: '#1a1408', walk: 1 },
   { name: 'avalanche rubble', ch: ';', fg: '#cfc6b8', bg: '#3b3630', opaque: 1, dig: 1 },
   { name: 'boulder', ch: 'O', fg: '#b9ada0', bg: '#1c1a18', cover: 1, push: 1 },
