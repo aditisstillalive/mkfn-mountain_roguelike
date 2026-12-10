@@ -58,7 +58,7 @@ crossable before and after the way back changes it.
 listed in `tools/shots.json`; `tools/capture.mjs` replays exactly those key presses in the
 browser and saves the frame, and `tools/find-shots.mjs` is how the moments were chosen
 (an ordinary fight with differing options, the atlas, the way down, the end of a run).
-To see one yourself: open `?seed=116`, press Enter, then press `A` 312 times.
+To see one yourself: open `?seed=95`, press Enter, then press `A` 59 times (the cover).
 
 ## Credits
 
