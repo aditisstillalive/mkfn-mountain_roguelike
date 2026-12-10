@@ -1,0 +1,186 @@
+// HUD: everything around the map. A top bar (seed, region n/9, turn, quest), the right panel
+// (vitals, the quest with its three rumours and the true clue, gear with what each piece does
+// now, the 3x3 pass with its links, gates and changes, and the TACTICS forecast), the message
+// log, and the credits line. Panels are drawn as text boxes so they read when shrunk.
+
+import { LAYOUT, FONT, text, glyph } from './render.js';
+import { GEAR } from './data/gear.js';
+import { BESTIARY } from './data/bestiary.js';
+import { HAZARD_GEAR } from './data/biomes.js';
+import { curRegion, playerAtk, playerDef, shoveCost } from './rules.js';
+
+export const CREDITS = 'Credits: art is ASCII text drawn by the game itself (DejaVu Sans Mono / system mono). No asset packs used. Original game & code.';
+const TONE = { bad: '#ff7a7a', good: '#8cff9c', warn: '#ffc46b', clue: '#ffe27a', gear: '#9fe4ff', region: '#c9b8ff', change: '#ff8ae0' };
+
+function box(ctx, x, y, w, h, title, accent = '#6a7aa0') {
+  ctx.fillStyle = '#0c1018';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.font = `bold 12px ${FONT}`;
+  const tw = ctx.measureText(title).width + 10;
+  ctx.fillStyle = '#0c1018';
+  ctx.fillRect(x + 8, y - 6, tw, 12);
+  text(ctx, title, x + 13, y, accent, 12, 'bold');
+}
+
+function bar(ctx, x, y, w, v, max, color, label) {
+  ctx.fillStyle = '#1b2230';
+  ctx.fillRect(x, y, w, 12);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, Math.max(0, (w * v) / max), 12);
+  text(ctx, `${label} ${v}/${max}`, x + 4, y + 6.5, '#fff', 11, 'bold');
+}
+
+export function drawTopBar(ctx, state) {
+  const r = curRegion(state);
+  const q = state.pass.quest;
+  ctx.fillStyle = '#101624';
+  ctx.fillRect(0, 0, LAYOUT.width, 34);
+  text(ctx, 'WHEN THE MOUNTAIN CALLS', 10, 17, '#ffd36b', 16, 'bold');
+  const parts = [`SEED ${state.seed}`, `REGION ${r.number}/9 ${r.name.toUpperCase()}`, `TURN ${state.turn}`, `QUEST: ${q.short}`];
+  text(ctx, parts.join('  ·  '), 262, 17, '#dfe6f5', 14, 'bold');
+  if (q.done && state.phase === 'play') {
+    ctx.fillStyle = '#5a1450';
+    ctx.fillRect(1100, 5, 172, 24);
+    text(ctx, 'RETURN JOURNEY', 1186, 17, '#ffb0f0', 13, 'bold', 'center');
+  }
+}
+
+export function drawPanel(ctx, state, options) {
+  const x = LAYOUT.panelX, w = LAYOUT.width - x - 8;
+  const p = state.player;
+  const q = state.pass.quest;
+  const regions = state.pass.regions;
+
+  // Vitals.
+  box(ctx, x, 44, w, 62, 'ADVENTURER @');
+  bar(ctx, x + 10, 54, 160, p.hp, p.maxHp, p.hp > 8 ? '#2f9e44' : '#c0392b', 'HP');
+  bar(ctx, x + 180, 54, 160, p.warmth, p.maxWarmth, p.warmth > 3 ? '#2f7fd0' : '#8040d0', 'WARMTH');
+  bar(ctx, x + 350, 54, 164, p.sta, p.maxSta, '#c08a20', 'STAMINA');
+  text(ctx, `ATK ${playerAtk(p)}  DEF ${playerDef(p)}  shove ${shoveCost(p)} sta  ·  rations ${p.sup.ration}  firepots ${p.sup.firepot}  oil ${p.sup.oil}`, x + 10, 80, '#c8d0e0', 12);
+  text(ctx, p.braced ? 'BRACED: 4 dmg to the next foe that steps in' : p.carrying ? 'Carrying the Sunstone of Vael $' : `Damage is exact: hit = ATK - DEF (min 1). No dice.`, x + 10, 96, p.braced ? '#8cff9c' : '#8a94a8', 12);
+
+  // Quest.
+  box(ctx, x, 118, w, 104, `QUEST · ${q.title.toUpperCase()}`, '#ffd36b');
+  const target = regions[q.target];
+  text(ctx, q.done ? (state.phase === 'won' ? 'DONE: returned to camp.' : 'DONE: now walk back down to camp (<) alive.') : `Goal: ${q.goal}`, x + 10, 134, q.done ? '#8cff9c' : '#e6dcc0', 12);
+  q.rumours.forEach((ru, k) => {
+    const r = regions[ru.region];
+    const mark = ru.status === 'true' ? '✓ TRUE ' : ru.status === 'false' ? '✗ false' : '? rumour';
+    const col = ru.status === 'true' ? '#8cff9c' : ru.status === 'false' ? '#7a7f8a' : '#e6dcc0';
+    text(ctx, `${mark}  "${q.rumour(r.name)}" (R${r.number})`, x + 10, 152 + k * 16, col, 12, ru.status === 'true' ? 'bold' : 'normal');
+  });
+  text(ctx, q.clueFound ? `Clue (waystone): ${target.name}, R${target.number}. ${q.fearLine}.` : `True clue: read the waystone ? in ${regions.find((r) => r.waystone).name} (R${regions.find((r) => r.waystone).number}).`, x + 10, 204, '#ffe27a', 11);
+
+  // Gear.
+  box(ctx, x, 234, w, 136, 'GEAR · what it opens', '#9fe4ff');
+  Object.entries(GEAR).forEach(([id, g], k) => {
+    const has = !!p.gear[id];
+    const yy = 250 + k * 17;
+    glyph(ctx, g.ch, x + 16, yy, has ? g.fg : '#3a4250', 14);
+    text(ctx, g.name.padEnd(13), x + 28, yy, has ? '#e8f0ff' : '#5a6272', 12, 'bold');
+    const hz = Object.entries(HAZARD_GEAR).find(([, gid]) => gid === id)?.[0];
+    const where = hz ? regions.filter((r) => (hz === 'cliff' ? Object.values(r.exits).some((e) => e.cliff) : r.hazards.includes(hz))).map((r) => 'R' + r.number).join(' ') : '';
+    const note = has ? g.use : hz ? `missing: ${hz} in ${where}` : 'not found yet';
+    text(ctx, note, x + 132, yy, has ? '#a8d8ff' : hz ? '#c07a7a' : '#5a6272', 11);
+  });
+
+  // The pass, 3x3.
+  drawPassMini(ctx, state, x, 382, w, 120);
+
+  // Tactics.
+  drawTactics(ctx, state, options, x, 514, w, 262);
+}
+
+function drawPassMini(ctx, state, x, y, w, h) {
+  box(ctx, x, y, w, h, 'THE PASS · 9 REGIONS', '#c9b8ff');
+  const regions = state.pass.regions;
+  const q = state.pass.quest;
+  const cellW = 112, cellH = 30, gapX = 26, gapY = 7;
+  const ox = x + 12, oy = y + 10;
+  const pos = (r) => [ox + r.gx * (cellW + gapX), oy + r.gy * (cellH + gapY)];
+  ctx.lineWidth = 2;
+  for (const e of state.pass.edges) {
+    const a = regions[e.a], b = regions[e.b];
+    const [ax, ay] = pos(a), [bx, by] = pos(b);
+    const cliff = Object.values(a.links).some((l) => l.to === b.id && l.cliff);
+    ctx.strokeStyle = cliff ? '#e0a050' : e.loop ? '#556080' : '#8a96b8';
+    ctx.setLineDash(e.loop ? [3, 3] : []);
+    ctx.beginPath();
+    ctx.moveTo(ax + cellW / 2, ay + cellH / 2);
+    ctx.lineTo(bx + cellW / 2, by + cellH / 2);
+    ctx.stroke();
+    if (cliff) text(ctx, '^', (ax + bx) / 2 + cellW / 2, (ay + by) / 2 + cellH / 2, '#ffb060', 13, 'bold', 'center');
+  }
+  ctx.setLineDash([]);
+  for (const r of regions) {
+    const [rx, ry] = pos(r);
+    const here = r.id === state.player.region;
+    const changed = r.aftermath && r.aftermath.length;
+    ctx.fillStyle = here ? '#2a3a60' : r.visited ? '#182032' : '#0f121a';
+    ctx.fillRect(rx, ry, cellW, cellH);
+    ctx.strokeStyle = here ? '#ffffff' : changed ? '#ff70d0' : r.id === q.target && q.clueFound ? '#ffd36b' : '#38425a';
+    ctx.lineWidth = here ? 2 : 1;
+    ctx.strokeRect(rx + 0.5, ry + 0.5, cellW - 1, cellH - 1);
+    text(ctx, `${r.number} ${r.name.length > 12 ? r.name.slice(0, 12) : r.name}`, rx + 4, ry + 9, r.visited ? '#e6e6f0' : '#7a8298', 11, 'bold');
+    const tags = [r.hazards.join('+') || (r.biome === 'trailhead' ? 'camp <' : 'clear'), r.waystone ? '?' : '', r.id === q.target && q.clueFound ? 'QUEST' : '', changed ? 'CHANGED' : ''].filter(Boolean).join(' ');
+    text(ctx, tags, rx + 4, ry + 22, changed ? '#ff8ae0' : r.id === q.target && q.clueFound ? '#ffd36b' : '#8a94a8', 10);
+  }
+}
+
+function drawTactics(ctx, state, options, x, y, w, h) {
+  const engaged = options.length ? new Set() : null;
+  box(ctx, x, y, w, h, 'TACTICS · every option played 1 turn ahead', '#60ff90');
+  if (!options.length) {
+    const r = curRegion(state);
+    const awake = r.monsters.filter((m) => m.awake && m.hp > 0).length;
+    text(ctx, state.phase === 'play' ? 'No creature in reach. Explore; foes show their next move' : '', x + 12, y + 20, '#8a94a8', 12);
+    text(ctx, state.phase === 'play' ? 'as red tiles, and options appear here with exact odds.' : '', x + 12, y + 36, '#8a94a8', 12);
+    text(ctx, `Awake in region: ${awake}.  [M] atlas of the pass   [?] keys`, x + 12, y + 60, '#8a94a8', 12);
+    return;
+  }
+  const p = state.player;
+  options.forEach((o, n) => {
+    const yy = y + 20 + n * 47;
+    const best = n === 0;
+    ctx.fillStyle = best ? '#123020' : '#121822';
+    ctx.fillRect(x + 6, yy - 10, w - 12, 42);
+    text(ctx, `${n + 1}`, x + 18, yy + 2, best ? '#60ff90' : '#9ad0ff', 18, 'bold', 'center');
+    text(ctx, `[${o.key}] ${o.label}`, x + 34, yy, '#ffffff', 13, 'bold');
+    const hpCol = o.dead ? '#ff4040' : o.dHp < 0 ? '#ff9a7a' : '#8cff9c';
+    const tag = o.dead ? 'DEATH' : best ? 'BEST' : o.expo > 0 && o.dHp < 0 ? 'RISKY' : '';
+    if (tag) text(ctx, tag, x + w - 14, yy, o.dead ? '#ff4040' : best ? '#60ff90' : '#ffc46b', 12, 'bold', 'right');
+    const outcome = [
+      `you ${p.hp}→${o.hpAfter}`,
+      ...o.parts,
+      o.staCost > 0 ? `sta -${o.staCost}` : '',
+      `next turn ${o.expo ? 'exposed ' + o.expo : 'safe'}`,
+    ].filter(Boolean).join(' · ');
+    text(ctx, outcome, x + 34, yy + 17, hpCol, 12);
+  });
+  void engaged;
+}
+
+export function drawLog(ctx, state) {
+  const y0 = LAYOUT.logY;
+  ctx.fillStyle = '#0a0d14';
+  ctx.fillRect(4, y0, LAYOUT.panelX - 12, 128);
+  const lines = state.log.slice(-6);
+  lines.forEach((l, k) => {
+    text(ctx, `${String(l.turn).padStart(4)}  ${l.text}`.slice(0, 92), 10, y0 + 12 + k * 21, TONE[l.tone] || '#b8c0d0', 13, k === lines.length - 1 ? 'bold' : 'normal');
+  });
+}
+
+export function drawFooter(ctx) {
+  ctx.fillStyle = '#0d111a';
+  ctx.fillRect(0, LAYOUT.height - 20, LAYOUT.width, 20);
+  text(ctx, CREDITS, 8, LAYOUT.height - 10, '#7a849a', 11);
+  text(ctx, 'arrows move · S+dir shove · 1-5 option · M atlas · ? help', LAYOUT.width - 8, LAYOUT.height - 10, '#9aa6c0', 11, 'bold', 'right');
+}
+
+export function intentWord(m) {
+  const b = BESTIARY[m.kind];
+  return `${b.name}: ${m.intent ? m.intent.kind : 'idle'}`;
+}

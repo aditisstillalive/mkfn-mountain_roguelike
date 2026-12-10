@@ -1,53 +1,49 @@
-// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
-// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
-// frames is never lost and never counted twice.
+// Input: keyboard and mouse to game commands. Arrows, numpad and vi keys move; S then a
+// direction (or Shift+arrow) shoves; 1-5 take a tactics option; letters use gear. A click on a
+// tactics row takes it, and a click on the map steps toward that tile.
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
+const CODE_DIRS = {
+  ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+  Numpad8: [0, -1], Numpad2: [0, 1], Numpad4: [-1, 0], Numpad6: [1, 0],
+  Numpad7: [-1, -1], Numpad9: [1, -1], Numpad1: [-1, 1], Numpad3: [1, 1],
+  Home: [-1, -1], PageUp: [1, -1], End: [-1, 1], PageDown: [1, 1],
+};
+const VI_DIRS = { k: [0, -1], j: [0, 1], h: [-1, 0], l: [1, 0], y: [-1, -1], u: [1, -1], b: [-1, 1], n: [1, 1] };
 
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
+/** Shift+letter commands (vi keys take the lower case). */
+const SHIFTED = { B: 'brace', N: 'newseed' };
+const LETTERS = { a: 'auto', f: 'flare', t: 'throw', e: 'eat', m: 'atlas', r: 'restart', x: 'brace', '.': 'wait', ' ': 'wait', '?': 'help', '/': 'help' };
 
-export function createInput(target) {
-  let left = false;
-  let right = false;
-  let actions = 0;
-
-  window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) left = true;
-    else if (RIGHT.has(event.code)) right = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else return;
-    event.preventDefault();
+export function createInput(onCommand) {
+  let shoveNext = false;
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    let cmd = null;
+    const d = CODE_DIRS[e.code] || CODE_DIRS[e.key] || (!e.shiftKey ? VI_DIRS[e.key] : null);
+    if (d) {
+      cmd = { type: shoveNext || e.shiftKey ? 'shove' : 'move', dx: d[0], dy: d[1] };
+      shoveNext = false;
+    } else if (e.key === 's' || e.key === 'S') {
+      shoveNext = true;
+      cmd = { type: 'hint', text: 'Shove: which direction?' };
+    } else if (e.key >= '1' && e.key <= '5') cmd = { type: 'option', n: Number(e.key) - 1 };
+    else if (e.code === 'Numpad5') cmd = { type: 'wait' };
+    else if (SHIFTED[e.key]) cmd = { type: SHIFTED[e.key] };
+    else if (LETTERS[e.key]) cmd = { type: LETTERS[e.key] };
+    else if (e.key === 'Enter') cmd = { type: 'start' };
+    else if (e.key === 'Escape') { shoveNext = false; cmd = { type: 'close' }; }
+    if (cmd) {
+      e.preventDefault();
+      onCommand(cmd);
+    }
   });
-  window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) left = false;
-    else if (RIGHT.has(event.code)) right = false;
-  });
-  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
-  window.addEventListener('blur', () => {
-    left = false;
-    right = false;
-  });
-  target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
-  });
-
   return {
-    /** -1 for left, 1 for right, 0 for neither or both. */
-    direction() {
-      return (right ? 1 : 0) - (left ? 1 : 0);
-    },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
+    attachCanvas(canvas, toLogical) {
+      canvas.addEventListener('click', (e) => {
+        const r = canvas.getBoundingClientRect();
+        const [x, y] = toLogical(e.clientX - r.left, e.clientY - r.top);
+        onCommand({ type: 'click', x, y });
+      });
     },
   };
 }

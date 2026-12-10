@@ -1,141 +1,177 @@
-// Drawing only: the world's state and the current screen in, pixels out. The 1280x720 playfield
-// is scaled to fit the window and centred, the margin filled with the backdrop colour. Flat
-// rectangles and circles, canvas text for the HUD and the panels. Text that holds a number is
-// rebuilt only when the number changes, so a frame allocates nothing.
-import { FIELD, FONT, LIVES, PALETTE } from './config.js';
-import { KIND_COIN } from './world.js';
+// Map renderer: draws a 40x22 window of the current 60x30 region as a large ASCII grid, the
+// camera following the adventurer. Seen tiles stay dim, visible ones are lit; tiles the
+// mountain changed on the way back carry a magenta wash; every creature's intent is painted as
+// threat tiles with a tag (LUNGE 4, AIM 4...), and the tactics options are pinned to the map as
+// numbered markers where each one would leave you.
 
-export const SCREEN_TITLE = 'title';
-export const SCREEN_PLAY = 'play';
-export const SCREEN_PAUSED = 'paused';
-export const SCREEN_OVER = 'over';
+import { TERRAIN, W, H } from './data/terrain.js';
+import { BESTIARY } from './data/bestiary.js';
+import { GEAR, SUPPLIES } from './data/gear.js';
+import { idx } from './regiongen.js';
+import { curRegion } from './rules.js';
 
-/** The panel's width; its height grows with its lines: room for the title, the lines and the prompt. */
-const PANEL = { width: 600, top: 134, line: 34, bottom: 70 };
-const LIFE_SIZE = 20;
-const LIFE_GAP = 8;
+export const FONT = '"DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace';
+export const LAYOUT = { width: 1280, height: 800, cw: 18, ch: 27, cols: 40, rows: 22, mapX: 8, mapY: 40, panelX: 740, logY: 646 };
 
-function cachedLabel(prefix) {
-  let value = -1;
-  let text = '';
-  return function label(next) {
-    if (next !== value) {
-      value = next;
-      text = prefix + next;
-    }
-    return text;
+const dimCache = new Map();
+export function dim(hex, f = 0.38) {
+  const key = hex + f;
+  if (!dimCache.has(key)) {
+    let h = hex.slice(1);
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    const n = parseInt(h.slice(0, 6), 16);
+    const r = ((n >> 16) & 255) * f, g = ((n >> 8) & 255) * f, b = (n & 255) * f;
+    dimCache.set(key, `rgb(${r | 0},${g | 0},${b | 0})`);
+  }
+  return dimCache.get(key);
+}
+
+export function glyph(ctx, ch, x, y, fg, size = 17, weight = 'bold') {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.fillStyle = fg;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(ch, x, y);
+}
+
+export function text(ctx, s, x, y, fg, size = 14, weight = 'normal', align = 'left') {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.fillStyle = fg;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(s, x, y);
+}
+
+/** Top-left region tile of the map window, keeping the adventurer near the middle. */
+export function camera(state) {
+  const p = state.player;
+  return {
+    x: Math.max(0, Math.min(W - LAYOUT.cols, p.x - (LAYOUT.cols >> 1))),
+    y: Math.max(0, Math.min(H - LAYOUT.rows, p.y - (LAYOUT.rows >> 1))),
   };
 }
 
-export function createRenderer(canvas) {
-  const context = canvas.getContext('2d');
-  const view = { scale: 1, x: 0, y: 0 };
-  const scoreLabel = cachedLabel('Score ');
-  const levelLabel = cachedLabel('Level ');
-  const finalLabel = cachedLabel('Score ');
-  const bestLabel = cachedLabel('Best ');
+const INTENT_TAG = {
+  bite: (it) => `BITE ${it.dmg}`, lunge: (it) => `LUNGE ${it.dmg}`, charge: (it) => `CHARGE ${it.dmg}`,
+  throw: (it) => `ROCK ${it.dmg}`, aim: (it) => `AIM ${it.dmg}`, slam: (it) => `SLAM ${it.dmg}`, toll: (it) => `TOLL IN ${it.in}`,
+  flee: () => 'FLEES', stunned: () => 'STAGGERED', rest: () => 'SLOW', reload: () => 'RELOAD', sleep: () => 'z',
+};
+const CALM = new Set(['flee', 'stunned', 'rest', 'reload', 'sleep']);
 
-  function resize() {
-    const ratio = window.devicePixelRatio || 1;
-    const width = Math.round(window.innerWidth * ratio);
-    const height = Math.round(window.innerHeight * ratio);
-    canvas.width = width;
-    canvas.height = height;
-    view.scale = Math.min(width / FIELD.width, height / FIELD.height);
-    view.x = (width - FIELD.width * view.scale) / 2;
-    view.y = (height - FIELD.height * view.scale) / 2;
+export function drawMap(ctx, state, options = []) {
+  const { cw, ch, mapX, mapY, cols, rows } = LAYOUT;
+  const region = curRegion(state);
+  const vis = state.vis;
+  const p = state.player;
+  const cam = camera(state);
+  const at = (x, y) => (x < cam.x || y < cam.y || x >= cam.x + cols || y >= cam.y + rows ? null : [mapX + (x - cam.x) * cw, mapY + (y - cam.y) * ch]);
+  ctx.fillStyle = '#05070b';
+  ctx.fillRect(mapX - 2, mapY - 2, cols * cw + 4, rows * ch + 4);
+
+  for (let y = cam.y; y < cam.y + rows; y++) for (let x = cam.x; x < cam.x + cols; x++) {
+    const i = idx(x, y);
+    if (!region.seen[i]) continue;
+    const t = TERRAIN[region.tiles[i]];
+    const lit = vis[i];
+    const [px, py] = at(x, y);
+    ctx.fillStyle = lit ? t.bg : dim(t.bg, 0.7);
+    ctx.fillRect(px, py, cw, ch);
+    if (region.changed[i]) {
+      ctx.fillStyle = lit ? 'rgba(255,70,210,0.36)' : 'rgba(255,70,210,0.2)';
+      ctx.fillRect(px, py, cw, ch);
+    }
+    if (t.ch !== ' ') glyph(ctx, t.ch, px + cw / 2, py + ch / 2 + 1, lit ? t.fg : dim(t.fg, 0.55), 23, t.ch === '.' || t.ch === ',' ? 'normal' : 'bold');
   }
 
-  const fonts = new Map();
-  function text(value, x, y, size, color, align) {
-    if (!fonts.has(size)) fonts.set(size, `${size}px ${FONT}`);
-    context.font = fonts.get(size);
-    context.fillStyle = color;
-    context.textAlign = align;
-    context.fillText(value, x, y);
+  for (const f of region.fires || []) {
+    const s = at(f.x, f.y);
+    if (!s || !vis[idx(f.x, f.y)]) continue;
+    ctx.fillStyle = 'rgba(255,90,20,0.6)';
+    ctx.fillRect(s[0], s[1], cw, ch);
+    glyph(ctx, '*', s[0] + cw / 2, s[1] + ch / 2 + 1, '#ffd040', 23);
   }
 
-  function drawField(state) {
-    context.fillStyle = PALETTE.sky;
-    context.fillRect(0, 0, FIELD.width, FIELD.height);
-    context.fillStyle = PALETTE.ground;
-    context.fillRect(0, FIELD.groundY, FIELD.width, FIELD.height - FIELD.groundY);
+  for (const it of region.items) {
+    const s = at(it.x, it.y);
+    if (!s || !region.seen[idx(it.x, it.y)]) continue;
+    const def = it.kind === 'gear' ? GEAR[it.id] : it.kind === 'supply' ? SUPPLIES[it.id] : { ch: '$', fg: '#ffe040' };
+    ctx.fillStyle = '#000000aa';
+    ctx.fillRect(s[0], s[1], cw, ch);
+    glyph(ctx, def.ch, s[0] + cw / 2, s[1] + ch / 2 + 1, vis[idx(it.x, it.y)] ? def.fg : dim(def.fg, 0.6), 23);
+  }
 
-    const items = state.items;
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (!item.active) continue;
-      if (item.kind === KIND_COIN) {
-        context.fillStyle = PALETTE.coin;
-        context.beginPath();
-        context.arc(item.x + item.width / 2, item.y + item.height / 2, item.width / 2, 0, Math.PI * 2);
-        context.fill();
-      } else {
-        context.fillStyle = PALETTE.block;
-        context.fillRect(item.x, item.y, item.width, item.height);
+  // Threat tiles first, then creatures over them.
+  const shown = region.monsters.filter((m) => m.hp > 0 && !m.hidden && vis[idx(m.x, m.y)] && at(m.x, m.y));
+  for (const m of shown) {
+    const it = m.intent;
+    if (!it || !it.tiles || !it.tiles.length || m.stun > 0) continue;
+    const color = it.kind === 'aim' ? 'rgba(255,220,60,0.34)' : it.kind === 'bite' ? 'rgba(255,40,40,0.2)' : 'rgba(255,60,40,0.42)';
+    for (const [tx, ty] of it.tiles) {
+      const s = at(tx, ty);
+      if (!s) continue;
+      ctx.fillStyle = color;
+      ctx.fillRect(s[0], s[1], cw, ch);
+      if (tx === p.x && ty === p.y && it.kind !== 'bite') {
+        ctx.strokeStyle = '#ff3030';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(s[0] + 1, s[1] + 1, cw - 2, ch - 2);
       }
     }
-
-    const player = state.player;
-    // Blink while invulnerable after a hit: hidden on every other tenth of a second.
-    if (player.invulnerable === 0 || Math.floor(player.invulnerable * 10) % 2 === 1) {
-      context.fillStyle = PALETTE.player;
-      context.fillRect(player.x, player.y, player.width, player.height);
-    }
+  }
+  for (const m of shown) {
+    const b = BESTIARY[m.kind];
+    const [px, py] = at(m.x, m.y);
+    ctx.fillStyle = m.awake ? (b.boss ? '#6a0c28' : '#4a0e0e') : '#1a1a22';
+    ctx.fillRect(px, py, cw, ch);
+    glyph(ctx, b.ch, px + cw / 2, py + ch / 2, b.fg, b.boss ? 26 : 24);
+    ctx.fillStyle = '#300';
+    ctx.fillRect(px + 1, py + ch - 4, cw - 2, 3);
+    ctx.fillStyle = m.hp / m.maxHp > 0.5 ? '#6f6' : '#fa3';
+    ctx.fillRect(px + 1, py + ch - 4, Math.max(1, ((cw - 2) * m.hp) / m.maxHp), 3);
   }
 
-  function drawHud(state) {
-    context.textBaseline = 'top';
-    text(scoreLabel(state.score), 24, 20, 28, PALETTE.text, 'left');
-    text(levelLabel(state.level), FIELD.width / 2, 20, 28, PALETTE.text, 'center');
-    const firstLife = FIELD.width - 24 - LIVES * (LIFE_SIZE + LIFE_GAP) + LIFE_GAP;
-    text('Lives', firstLife - 12, 20, 28, PALETTE.text, 'right');
-    for (let life = 0; life < LIVES; life += 1) {
-      context.fillStyle = life < state.lives ? PALETTE.player : PALETTE.ground;
-      context.fillRect(firstLife + life * (LIFE_SIZE + LIFE_GAP), 24, LIFE_SIZE, LIFE_SIZE);
-    }
+  // Numbered option markers.
+  options.forEach((o, n) => {
+    if (!o.action || (o.action.type !== 'move' && o.action.type !== 'shove')) return;
+    const s = at(p.x + o.action.dx, p.y + o.action.dy);
+    if (!s) return;
+    ctx.strokeStyle = n === 0 ? '#60ff90' : '#9ad0ff';
+    ctx.lineWidth = n === 0 ? 3 : 1.5;
+    ctx.strokeRect(s[0] + 1, s[1] + 1, cw - 2, ch - 2);
+    ctx.fillStyle = n === 0 ? '#60ff90' : '#9ad0ff';
+    ctx.fillRect(s[0] + cw - 9, s[1], 9, 11);
+    text(ctx, String(n + 1), s[0] + cw - 4.5, s[1] + 5.5, '#000', 10, 'bold', 'center');
+  });
+
+  // The adventurer.
+  const [px, py] = at(p.x, p.y);
+  ctx.fillStyle = p.braced ? '#2a5a20' : '#24406a';
+  ctx.fillRect(px, py, cw, ch);
+  glyph(ctx, '@', px + cw / 2, py + ch / 2, '#ffffff', 25);
+  if (p.carrying) glyph(ctx, '$', px + cw - 3, py + 5, '#ffe040', 12);
+
+  // Intent tags last so nothing covers them.
+  for (const m of shown) {
+    const it = m.intent;
+    if (!it || !INTENT_TAG[it.kind] || !m.awake) continue;
+    const tag = INTENT_TAG[it.kind](it);
+    const [mx, my] = at(m.x, m.y);
+    const tx = mx + cw / 2, ty = my - 6;
+    ctx.font = `bold 11px ${FONT}`;
+    const w = ctx.measureText(tag).width + 6;
+    ctx.fillStyle = CALM.has(it.kind) ? '#203040e8' : it.kind === 'aim' ? '#7a6a10ee' : '#8a1010ee';
+    ctx.fillRect(tx - w / 2, ty - 6, w, 13);
+    text(ctx, tag, tx, ty + 0.5, '#fff', 11, 'bold', 'center');
   }
 
-  function drawPanel(title, lines, prompt) {
-    const height = PANEL.top + lines.length * PANEL.line + PANEL.bottom;
-    const x = (FIELD.width - PANEL.width) / 2;
-    const y = (FIELD.height - height) / 2;
-    context.fillStyle = PALETTE.panel;
-    context.fillRect(x, y, PANEL.width, height);
-    context.textBaseline = 'alphabetic';
-    text(title, FIELD.width / 2, y + 78, 48, PALETTE.text, 'center');
-    for (let index = 0; index < lines.length; index += 1) {
-      text(lines[index], FIELD.width / 2, y + PANEL.top + index * PANEL.line, 22, PALETTE.muted, 'center');
-    }
-    text(prompt, FIELD.width / 2, y + height - 40, 24, PALETTE.coin, 'center');
+  for (const h of state.hits || []) {
+    const s = at(h.x, h.y);
+    if (!s) continue;
+    ctx.fillStyle = '#000c';
+    ctx.fillRect(s[0] + cw / 2 - 11, s[1] + ch - 6, 22, 13);
+    text(ctx, `-${h.n}`, s[0] + cw / 2, s[1] + ch + 0.5, h.you ? '#ff6060' : '#ffe080', 12, 'bold', 'center');
   }
 
-  const TITLE_LINES = ['Dodge the red blocks. Catch the gold coins.', 'Move with ← → or A D.  Pause with P.', ''];
-  const PAUSED_LINES = ['The blocks will wait for you.'];
-  const OVER_LINES = ['', ''];
-
-  /** Paint one frame: the field, then the HUD or a panel for the screen the game is on. */
-  function draw(state, screen, best) {
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.fillStyle = PALETTE.backdrop;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
-    drawField(state);
-    if (screen === SCREEN_TITLE) {
-      TITLE_LINES[2] = bestLabel(best);
-      drawPanel('Block Dodger', TITLE_LINES, 'Press Space or click to start');
-      return;
-    }
-    drawHud(state);
-    if (screen === SCREEN_PAUSED) drawPanel('Paused', PAUSED_LINES, 'Press P to resume');
-    else if (screen === SCREEN_OVER) {
-      OVER_LINES[0] = finalLabel(state.score);
-      OVER_LINES[1] = bestLabel(best);
-      drawPanel('Game over', OVER_LINES, 'Press Space or click to play again');
-    }
-  }
-
-  resize();
-  window.addEventListener('resize', resize);
-  return { draw };
+  // Edge-of-window hint: where the region continues.
+  text(ctx, `${region.name} · view ${cam.x},${cam.y} of 60x30`, mapX + cols * cw - 4, mapY + rows * ch - 8, '#56607a', 10, 'normal', 'right');
 }
