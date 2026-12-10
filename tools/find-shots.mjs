@@ -8,7 +8,7 @@
 //   end    - the run's last turn after the quest was done (won, or died on the way down)
 // usage: node tools/find-shots.mjs [firstSeed] [count] [maxSteps]
 import { createRun } from '../game/src/state.js';
-import { forecast, threats } from '../game/src/forecast.js';
+import { forecast, threats, threatsOn } from '../game/src/forecast.js';
 import { autopilotStep } from '../game/src/autopilot.js';
 import { curRegion } from '../game/src/rules.js';
 import { BESTIARY } from '../game/src/data/bestiary.js';
@@ -32,6 +32,11 @@ function coverScore(s, opts) {
   if (opts.length < 4 || foes.length < 2 || p.hp < 8 || s.pass.quest.done) return 0;
   // An ordinary encounter: not the quest foe, and not in its region (the Bell's wraiths).
   if (foes.some((m) => BESTIARY[m.kind].boss) || s.player.region === s.pass.quest.target) return 0;
+  // Near the middle of the region, so the camera is not pinned to an edge.
+  if (p.y < 11 || p.y > 19 || p.x < 18 || p.x > 42) return 0;
+  // A log that reads as a fight, not the same line over and over.
+  const recent = s.log.slice(-6).map((l) => l.text); // the six lines the log panel shows
+  if (new Set(recent).size < recent.length) return 0;
   const hp = new Set(opts.map((o) => o.dHp)).size;
   const expo = new Set(opts.map((o) => o.expo)).size;
   const effects = new Set(opts.map((o) => o.parts.join('|'))).size;
@@ -57,8 +62,12 @@ for (let seed = first; seed < first + count; seed++) {
     }
     if (s.pass.quest.done && (r.aftermath || []).length && opts.length) {
       const hunters = threats(s).filter((m) => m.hunter);
-      const onMe = opts.length && hunters.length;
-      if (onMe) keep('return', hunters.length * 6 + opts.length + (r.aftermath || []).length * 4 + (p0(s) >= 8 ? 5 : 0), seed, k, `${r.name}: ${(r.aftermath || []).join(', ')}; hunters ${hunters.map((m) => m.kind).join(',')}`);
+      // An active threat: standing still would cost hp this turn, not only RELOAD or STALK.
+      const hold = threatsOn(s, s.player.x, s.player.y).reduce((a, t) => a + t.dmg, 0);
+      const onMe = hunters.length && hold > 0 && s.player.hp > hold + 3 && !threats(s).some((m) => BESTIARY[m.kind].boss);
+      const { x, y } = s.player;
+      const centred = x >= 18 && x <= 42 && y >= 9 && y <= 21 ? 10 : 0;
+      if (onMe) keep('return', hunters.length * 6 + opts.length + (r.aftermath || []).length * 4 + (p0(s) >= 8 ? 5 : 0) + hold * 2 + centred, seed, k, `${r.name}: ${(r.aftermath || []).join(', ')}; hunters ${hunters.map((m) => m.kind).join(',')}`);
     }
     autopilotStep(s, opts);
     if (s.phase !== 'play' && s.pass.quest.done) keep('end', (s.phase === 'won' ? 50 : 30) + s.stats.regions * 3 + s.stats.changedTiles / 50, seed, k + 1, `${s.phase} turn ${s.turn} ${s.stats.cause || ''}`);

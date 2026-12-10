@@ -252,7 +252,8 @@ export function pushMonster(state, region, m, dx, dy) {
     if (other) {
       hurtMonster(state, m, 1, 'slam'); hurtMonster(state, other, 1, 'slam');
       other.stun = Math.max(other.stun, 1);
-      log(state, `The ${nameOf(m)} crashes into the ${nameOf(other)}.`, '', `${short(m)} hits ${short(other)}`);
+      const same = nameOf(m) === nameOf(other);
+      log(state, `The ${nameOf(m)} crashes into ${same ? 'another' : 'the'} ${nameOf(other)}.`, '', `${short(m)} hits ${same ? 'another' : short(other)}`);
       return;
     }
     if (!TERRAIN[t].walk || t === T.EXIT) {

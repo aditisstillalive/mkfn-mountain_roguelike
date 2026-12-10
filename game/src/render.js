@@ -149,8 +149,9 @@ export function drawMap(ctx, state, options = []) {
     }
   }
 
-  // Numbered option markers: one outline per tile, with every option that lands there listed in
-  // one badge ("3 5"), so two choices on the same tile never cover each other.
+  // Numbered option markers: one outline per tile; each option that lands there gets its own
+  // corner of the cell (top-right, top-left, then bottom), so badges stay inside the tile.
+  const badges = [];
   const marks = new Map();
   options.forEach((o, n) => {
     const a = o.action;
@@ -167,11 +168,15 @@ export function drawMap(ctx, state, options = []) {
     ctx.strokeStyle = top ? '#60ff90' : '#9ad0ff';
     ctx.lineWidth = top ? 3 : 1.5;
     ctx.strokeRect(s[0] + 1, s[1] + 1, cw - 2, ch - 2);
-    const label = m.ns.map((n) => n + 1).join(' ');
-    const bw = 4 + label.length * 6.5;
-    ctx.fillStyle = top ? '#60ff90' : '#9ad0ff';
-    ctx.fillRect(s[0] + cw - bw, s[1] - 2, bw, 12);
-    text(ctx, label, s[0] + cw - bw / 2, s[1] + 4, '#000', 10, 'bold', 'center');
+    const bw = 7, bh = 9;
+    const corners = [[0, 0], [cw - bw, 0], [0, ch - bh], [cw - bw, ch - bh]];
+    m.ns.slice(0, 4).forEach((n, k) => {
+      const bx = s[0] + corners[k][0], by = s[1] + corners[k][1];
+      ctx.fillStyle = n === 0 ? '#60ff90' : '#9ad0ff';
+      ctx.fillRect(bx, by, bw, bh);
+      text(ctx, String(n + 1), bx + bw / 2, by + bh / 2 + 0.5, '#000', 9, 'bold', 'center');
+      badges.push({ x: bx + bw / 2, y: by + bh / 2, w: bw, h: bh });
+    });
   }
 
   // The adventurer, then any threat that lands on its tile drawn over the fill.
@@ -193,7 +198,10 @@ export function drawMap(ctx, state, options = []) {
   if (p.carrying) glyph(ctx, '$', px + cw - 3, py + 5, '#ffe040', 12);
 
   // Intent tags last so nothing covers them; nearest creatures claim the best spots first.
-  const tags = [];
+  // Tags avoid each other, the option badges, the @ and every creature glyph (rects stored by
+  // centre, width and height).
+  const cell = ([x, y]) => ({ x: x + cw / 2, y: y + ch / 2, w: cw - 4, h: ch - 6 });
+  const tags = badges.concat([cell([px, py])], shown.map((m) => at(m.x, m.y)).filter(Boolean).map(cell));
   const byDistance = shown.slice().sort((a, b) => Math.max(Math.abs(a.x - p.x), Math.abs(a.y - p.y)) - Math.max(Math.abs(b.x - p.x), Math.abs(b.y - p.y)));
   for (const m of byDistance) {
     const it = m.intent;
@@ -203,14 +211,17 @@ export function drawMap(ctx, state, options = []) {
     ctx.font = `bold 11px ${FONT}`;
     const w = ctx.measureText(tag).width + 6;
     // Above the creature if free, else below, else nudged sideways; never over another tag.
-    const spots = [[0, -6], [0, ch + 6], [-w / 2 - 4, -6], [w / 2 + 4, -6], [-w / 2 - 4, ch + 6], [w / 2 + 4, ch + 6]];
-    let tx = 0, ty = 0;
+    const spots = [[0, -6], [0, ch + 6], [-w / 2 - 4, -6], [w / 2 + 4, -6], [-w / 2 - 4, ch + 6], [w / 2 + 4, ch + 6], [0, -20], [0, ch + 20]];
+    // Take the first spot that touches nothing; in a crowd, the one that covers the least.
+    let tx = 0, ty = 0, least = Infinity;
     for (const [dx, dy] of spots) {
-      tx = Math.max(mapX + w / 2, Math.min(mapX + cols * cw - w / 2, mx + cw / 2 + dx));
-      ty = Math.max(mapY + 6, my + dy);
-      if (!tags.some((r) => Math.abs(r.x - tx) < (r.w + w) / 2 + 1 && Math.abs(r.y - ty) < 13)) break;
+      const sx = Math.max(mapX + w / 2, Math.min(mapX + cols * cw - w / 2, mx + cw / 2 + dx));
+      const sy = Math.max(mapY + 6, my + dy);
+      const hits = tags.filter((r) => Math.abs(r.x - sx) < (r.w + w) / 2 + 1 && Math.abs(r.y - sy) < (r.h + 13) / 2 + 1).length;
+      if (hits < least) { least = hits; tx = sx; ty = sy; }
+      if (!hits) break;
     }
-    tags.push({ x: tx, y: ty, w });
+    tags.push({ x: tx, y: ty, w, h: 13 });
     ctx.fillStyle = CALM.has(it.kind) ? '#203040e8' : it.kind === 'aim' ? '#7a6a10ee' : '#8a1010ee';
     ctx.fillRect(tx - w / 2, ty - 6, w, 13);
     text(ctx, tag, tx, ty + 0.5, '#fff', 11, 'bold', 'center');

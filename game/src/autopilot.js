@@ -33,6 +33,8 @@ export function autopilotStep(state, options) {
     if (state.autoCommit > 0) state.autoCommit--;
     return act(state, o.action);
   }
+  // Low on hp with no foe in reach: eat before any forced push onward.
+  if (p.hp <= 8 && p.sup.ration > 0) return act(state, { type: 'eat' });
   if (state.autoCommit > 0 && step) { state.autoCommit--; return act(state, { type: 'move', dx: step[0], dy: step[1] }); }
   if (p.hp <= p.maxHp - 7 && p.sup.ration > 0) return act(state, { type: 'eat' });
   const calm = !curRegion(state).monsters.some((m) => m.awake && m.hp > 0);
