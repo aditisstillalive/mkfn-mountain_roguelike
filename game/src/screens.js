@@ -46,7 +46,7 @@ export function drawTitle(ctx, seed, questTitle) {
 }
 
 export function drawHelp(ctx) {
-  ctx.fillStyle = '#070a12f2';
+  ctx.fillStyle = '#070a12';
   ctx.fillRect(40, 60, 1200, 680);
   ctx.strokeStyle = '#ffd36b';
   ctx.strokeRect(40.5, 60.5, 1199, 679);
@@ -56,7 +56,7 @@ export function drawHelp(ctx) {
     ['Shove: S then a direction (or Shift+arrow). Costs 2 stamina (1 with buckler). Pushes 1 tile and staggers;', ''],
     ['  into a chasm the foe falls, into rock it takes 2, on ice it slides on.', ''],
     ['1-5: take an option from the TACTICS panel. Each was played one turn ahead on a copy of the run.', ''],
-    ['B brace (spear) · F flare (lantern + oil) · T throw firepot · E eat ration · M atlas · R restart', ''],
+    ['Shift+B or X brace (spear) · F flare (lantern + oil) · T firepot · E eat · M atlas · A autopilot · R restart', ''],
     ['', ''],
     ['READING FOES', '#ffd36b'],
     ['Red tiles = where a foe strikes next turn. BITE follows you while you stay adjacent.', ''],
@@ -125,7 +125,14 @@ export function drawAtlas(ctx, state) {
       ctx.fillRect(px, py, cw, ch);
       glyph(ctx, t.ch, px + cw / 2, py + ch / 2 + 1, t.fg, 12);
     }
-    if (!r.visited) text(ctx, 'unexplored', rx + boxW / 2, ry + 30 + (th * ch) / 2, '#4a5268', 13, 'bold', 'center');
+    if (!r.visited) {
+      // Fog: a drift of faint marks where the map is still unknown.
+      for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+        if ((tx * 7 + ty * 13 + r.id * 5) % 5 > 1) continue;
+        glyph(ctx, (tx + ty) % 3 ? '~' : '.', rx + tx * cw + cw / 2, ry + 30 + ty * ch + ch / 2, '#262c3c', 12);
+      }
+      text(ctx, 'unexplored', rx + boxW / 2, ry + 30 + (th * ch) / 2, '#6a7290', 13, 'bold', 'center');
+    }
     if (here) {
       const px = rx + Math.floor(state.player.x / 3) * cw, py = ry + 30 + Math.floor(state.player.y / 3) * ch;
       ctx.fillStyle = '#203048';

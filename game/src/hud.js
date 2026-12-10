@@ -132,14 +132,7 @@ function drawPassMini(ctx, state, x, y, w, h) {
 
 function drawTactics(ctx, state, options, x, y, w, h) {
   box(ctx, x, y, w, h, 'TACTICS · every option played 1 turn ahead', '#60ff90');
-  if (!options.length) {
-    const r = curRegion(state);
-    const awake = r.monsters.filter((m) => m.awake && m.hp > 0).length;
-    text(ctx, state.phase === 'play' ? 'No creature in reach. Explore; foes show their next move' : '', x + 12, y + 20, '#8a94a8', 12);
-    text(ctx, state.phase === 'play' ? 'as red tiles, and options appear here with exact odds.' : '', x + 12, y + 36, '#8a94a8', 12);
-    text(ctx, `Awake in region: ${awake}.  [M] atlas of the pass   [?] keys`, x + 12, y + 60, '#8a94a8', 12);
-    return;
-  }
+  if (!options.length) return drawJourney(ctx, state, x, y, w);
   const p = state.player;
   // The stakes: what standing still costs, and who deals it.
   const here = threatsOn(state, p.x, p.y);
@@ -164,6 +157,43 @@ function drawTactics(ctx, state, options, x, y, w, h) {
       `next turn ${o.expo ? 'exposed ' + o.expo : 'safe'}`,
     ].filter(Boolean).join(' · ');
     text(ctx, outcome, x + 34, yy + 16, hpCol, 12);
+  });
+}
+
+/** With no foe in reach the tactics box becomes the journey card: the next objective and the run so far. */
+function drawJourney(ctx, state, x, y, w) {
+  const r = curRegion(state);
+  const q = state.pass.quest;
+  const s = state.stats;
+  const p = state.player;
+  const regions = state.pass.regions;
+  const target = regions[q.target];
+  const stone = regions.find((g) => g.waystone);
+  const awake = r.monsters.filter((m) => m.awake && m.hp > 0).length;
+  const next = q.done
+    ? `walk down to camp in R1: the way back has changed`
+    : q.clueFound ? `climb to ${target.name} (R${target.number}): ${q.fearLine}`
+      : `read the waystone in ${stone.name} (R${stone.number}) or test a rumour`;
+  const ahead = regions.filter((g) => !g.visited && g.hazards.length).map((g) => `R${g.number} ${g.hazards.join('+')}`).join(', ') || 'none';
+  const lines = [
+    ['NEXT', next, '#ffe27a'],
+    ['HERE', `${awake} awake foe${awake === 1 ? '' : 's'} in ${r.name}; none in reach. Red tiles show their next move.`, '#c8d0e0'],
+    ['RUN', `turn ${state.turn} · regions ${s.regions}/9 · slain ${Object.values(s.kills).reduce((a, b) => a + b, 0)} · chasm falls ${s.falls} · dodged ${s.dodges}`, '#c8d0e0'],
+    ['GEAR', `${Object.keys(p.gear).length}/7 found · unexplored hazards: ${ahead}`, '#9fe4ff'],
+    ['KEYS', 'arrows move · S+dir shove · 1-5 take an option · A autopilot · M atlas', '#8a94a8'],
+  ];
+  lines.forEach(([k, v, col], i) => {
+    const yy = y + 22 + i * 44;
+    ctx.fillStyle = '#121822';
+    ctx.fillRect(x + 6, yy - 12, w - 12, 38);
+    text(ctx, k, x + 14, yy, '#60ff90', 12, 'bold');
+    const words = v.split(' ');
+    let line = '', row = 0;
+    for (const word of words) {
+      if ((line + ' ' + word).length > 62 && row === 0) { text(ctx, line, x + 64, yy, col, 12); line = word; row = 1; }
+      else line = line ? `${line} ${word}` : word;
+    }
+    text(ctx, line, x + 64, yy + row * 16, col, 12);
   });
 }
 

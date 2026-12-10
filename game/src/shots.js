@@ -115,7 +115,12 @@ function findFight(r) {
   return null;
 }
 
+/** The atlas after real play: the autopilot climbs until six regions are known and the clue is read. */
 function atlas(seed) {
+  const played = createRun(seed);
+  for (let k = 0; k < 3000 && played.phase === 'play' && !(played.stats.regions >= 6 && played.pass.quest.clueFound); k++) autopilotStep(played, forecast(played));
+  if (played.phase === 'play' && played.stats.regions >= 6) return played;
+  // Fallback for a seed the autopilot cannot climb: walk the route by hand to the waystone.
   const state = fresh(seed);
   const pass = state.pass;
   const deep = pass.regions.slice().sort((a, b) => b.depth - a.depth);

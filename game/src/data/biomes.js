@@ -31,11 +31,11 @@ export const HAZARD_GEAR = { ice: 'crampons', dark: 'lantern', cold: 'cloak', cl
 export const QUESTS = {
   relic: { kind: 'relic', title: 'Recover the Sunstone of Vael', short: 'RECOVER THE RELIC', foe: 'warden',
     goal: 'take the Sunstone from its altar and carry it down to camp',
-    rumour: (r) => `the Sunstone rests on an altar in ${r}`, fearLine: 'the Warden slams every 2nd turn: step out of the ring' },
+    rumour: (r) => `the Sunstone rests on an altar in ${r}`, fearLine: 'Warden slams every 2nd turn' },
   curse: { kind: 'curse', title: 'Break the Curse of the Hollow Bell', short: 'BREAK THE CURSE', foe: 'bell',
     goal: 'shatter the Hollow Bell, then walk back down alive',
-    rumour: (r) => `the Hollow Bell tolls in ${r}`, fearLine: 'the Bell tolls every 4 turns and wakes a wraith' },
+    rumour: (r) => `the Hollow Bell tolls in ${r}`, fearLine: 'each toll wakes a wraith' },
   beast: { kind: 'beast', title: 'Drive out the Grey Matriarch', short: 'DRIVE OUT THE BEAST', foe: 'matriarch',
     goal: 'wound her below 8 hp or flare her twice, then return to camp',
-    rumour: (r) => `the Grey Matriarch dens in ${r}`, fearLine: 'she flees the mountain at 8 hp or after two flares' },
+    rumour: (r) => `the Grey Matriarch dens in ${r}`, fearLine: 'flees at 8 hp or 2 flares' },
 };
