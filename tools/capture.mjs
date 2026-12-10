@@ -4,29 +4,21 @@
 // staged: the picture is the game's own state after exactly those key presses, so anyone can
 // reproduce it by pressing the same keys. The run fails on any page error, console error,
 // failed load or request to another host.
-// usage: node tools/capture.mjs <outDir>   (PLAYWRIGHT=<module path> and CHROME=<binary> to override)
+// usage: node tools/capture.mjs <outDir> [chromiumBinary]
+// Needs the 'playwright' package where Node resolves it from tools/ (e.g. tools/node_modules,
+// not committed) and its Chromium installed (npx playwright install chromium). Nothing here is
+// imported or launched from a path taken from the environment.
 import http from 'node:http';
-import { readFile, readdir, mkdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { readFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize, dirname } from 'node:path';
-import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', 'game');
 const out = process.argv[2] || join(here, '..', 'screenshots');
 const scenes = JSON.parse(await readFile(join(here, 'shots.json'), 'utf8'));
 
-const pwPath = process.env.PLAYWRIGHT || join(homedir(), '.makefun/tools/node_modules/playwright/index.mjs');
-const { chromium } = await import(existsSync(pwPath) ? pwPath : 'playwright');
-async function chromePath() {
-  if (process.env.CHROME) return process.env.CHROME;
-  const cache = join(homedir(), '.cache/ms-playwright');
-  if (!existsSync(cache)) return undefined;
-  const shell = (await readdir(cache)).filter((d) => d.startsWith('chromium_headless_shell-')).sort().pop();
-  const bin = shell && join(cache, shell, 'chrome-headless-shell-linux64/chrome-headless-shell');
-  return bin && existsSync(bin) ? bin : undefined;
-}
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 const server = http.createServer(async (req, res) => {
@@ -43,7 +35,8 @@ await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const port = server.address().port;
 
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ executablePath: await chromePath() });
+// An optional second argument names the Chromium binary, when Playwright's own build is missing.
+const browser = await chromium.launch(process.argv[3] ? { executablePath: process.argv[3] } : {});
 let failed = false;
 for (const sc of scenes) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

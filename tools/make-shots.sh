@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
-node tools/capture.mjs "$tmp"
+node tools/capture.mjs "$tmp" ${1:+"$1"}   # optional argument: a Chromium binary
 mapfile -t paths < <(python3 -I -c "import json;[print('/?seed=%d' % s['seed']) for s in json.load(open('tools/shots.json'))]")
 node ~/.makefun/judge-check.mjs game / "${paths[@]}"
 mkdir -p screenshots
